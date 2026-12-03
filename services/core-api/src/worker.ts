@@ -1,0 +1,71 @@
+import { Logger } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { Job, Worker } from 'bullmq';
+import { AppModule } from './app.module';
+import { QUEUE_NAMES, RedisService } from './common/redis/redis.service';
+import { AutomationService } from './modules/automation/automation.service';
+import { OutboxService } from './modules/automation/outbox.service';
+import { CertificatesService } from './modules/certificates/certificates.service';
+
+const logger = new Logger('LMSWorker');
+
+async function startWorkers() {
+  const app = await NestFactory.createApplicationContext(AppModule);
+  const outboxService = app.get(OutboxService);
+  const automationService = app.get(AutomationService);
+  const certificatesService = app.get(CertificatesService);
+  const redisService = app.get(RedisService);
+
+  const connection = {
+    host: process.env.REDIS_HOST || 'localhost',
+    port: Number(process.env.REDIS_PORT || 6379),
+    password: process.env.REDIS_PASSWORD || undefined,
+  };
+
+  // 1. Outbox Poller Loop
+  setInterval(() => {
+    outboxService.dispatchPendingEvents().catch((err) => {
+      logger.error(`Outbox poll error: ${String(err)}`);
+    });
+  }, 2000);
+
+  // 2. Certificate Generation Worker
+  const certWorker = new Worker(
+    QUEUE_NAMES.CERTIFICATES,
+    async (job: Job<{ enrollmentId: string }>) => {
+      logger.log(`Issuing certificate for enrollment=${job.data.enrollmentId}`);
+      await certificatesService.issueForEnrollment(job.data.enrollmentId);
+    },
+    { connection, concurrency: 5 },
+  );
+
+  // 3. Automation & AI Orchestration Worker
+  const automationWorker = new Worker(
+    QUEUE_NAMES.AUTOMATION,
+    async (job: Job<Record<string, unknown>>) => {
+      logger.log(`Processing automation event=${job.name} job=${job.id}`);
+      if (job.name === 'submission.ai_grade_requested' && typeof job.data.submissionId === 'string') {
+        await automationService.gradeSubmissionWithAi(job.data.submissionId);
+      }
+    },
+    { connection, concurrency: 10 },
+  );
+
+  // Route permanently failed jobs to Dead-Letter Queue
+  for (const w of [certWorker, automationWorker]) {
+    w.on('failed', async (job, err) => {
+      if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
+        await redisService.queues[QUEUE_NAMES.DEAD_LETTER].add('dlq', {
+          sourceQueue: w.name,
+          jobName: job.name,
+          data: job.data,
+          error: err.message,
+        });
+      }
+    });
+  }
+
+  logger.log('LMS Background Workers & Outbox Poller started');
+}
+
+startWorkers();

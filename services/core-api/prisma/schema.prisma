@@ -1,0 +1,331 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+enum Role {
+  STUDENT
+  INSTRUCTOR
+  ORG_ADMIN
+  SUPER_ADMIN
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  IN_PROGRESS
+  COMPLETED
+  SUSPENDED
+}
+
+enum MediaStatus {
+  PENDING_UPLOAD
+  TRANSCODING
+  READY
+  FAILED
+}
+
+enum AssessmentType {
+  QUIZ
+  ASSIGNMENT
+  CODE_CHALLENGE
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  GRADING
+  GRADED
+  FAILED
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users     User[]
+  courses   Course[]
+  auditLogs AuditLog[]
+
+  @@index([slug])
+}
+
+model User {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  email          String
+  passwordHash   String
+  fullName       String
+  role           Role         @default(STUDENT)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  instructed     Course[]     @relation("CourseInstructor")
+  enrollments    Enrollment[]
+  auditLogs      AuditLog[]
+
+  @@unique([organizationId, email])
+  @@index([email])
+  @@index([organizationId, role])
+}
+
+model Course {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  instructorId   String       @db.Uuid
+  title          String
+  slug           String
+  description    String
+  status         CourseStatus @default(DRAFT)
+  passingScore   Int          @default(70)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  instructor     User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  modules        Module[]
+  enrollments    Enrollment[]
+  automationRules AutomationRule[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, status])
+}
+
+model Module {
+  id          String   @id @default(uuid()) @db.Uuid
+  courseId    String   @db.Uuid
+  title       String
+  sortOrder   Int
+  unlockAfter Int      @default(0) // Days after enrollment for drip automation
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons     Lesson[]
+
+  @@unique([courseId, sortOrder])
+  @@index([courseId])
+}
+
+model Lesson {
+  id              String   @id @default(uuid()) @db.Uuid
+  moduleId        String   @db.Uuid
+  title           String
+  sortOrder       Int
+  durationSeconds Int      @default(0)
+  isPreview       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  module          Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  mediaAssets     MediaAsset[]
+  progressRecords LessonProgress[]
+  assessments     Assessment[]
+
+  @@unique([moduleId, sortOrder])
+  @@index([moduleId])
+}
+
+model MediaAsset {
+  id          String      @id @default(uuid()) @db.Uuid
+  lessonId    String      @db.Uuid
+  s3RawKey    String
+  hlsManifest String?
+  vttKey      String?
+  status      MediaStatus @default(PENDING_UPLOAD)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  lesson      Lesson            @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  chunks      TranscriptChunk[]
+
+  @@index([lessonId, status])
+}
+
+model TranscriptChunk {
+  id           String                      @id @default(uuid()) @db.Uuid
+  mediaAssetId String                      @db.Uuid
+  startSeconds Int
+  endSeconds   Int
+  content      String
+  embedding    Unsupported("vector(1536)")?
+  createdAt    DateTime                    @default(now())
+
+  mediaAsset   MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+
+  @@index([mediaAssetId])
+}
+
+model Enrollment {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String           @db.Uuid
+  courseId       String           @db.Uuid
+  status         EnrollmentStatus @default(ENROLLED)
+  progressPct    Float            @default(0)
+  enrolledAt     DateTime         @default(now())
+  completedAt    DateTime?
+  lastActivityAt DateTime         @default(now())
+
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course         Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessonProgress LessonProgress[]
+  submissions    Submission[]
+  certificate    Certificate?
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+  @@index([lastActivityAt])
+}
+
+model LessonProgress {
+  id              String    @id @default(uuid()) @db.Uuid
+  enrollmentId    String    @db.Uuid
+  lessonId        String    @db.Uuid
+  watchedSeconds  Int       @default(0)
+  isCompleted     Boolean   @default(false)
+  completedAt     DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  enrollment      Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson          Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+  @@index([enrollmentId, isCompleted])
+}
+
+model Assessment {
+  id           String         @id @default(uuid()) @db.Uuid
+  lessonId     String         @db.Uuid
+  title        String
+  type         AssessmentType
+  passingScore Int            @default(70)
+  rubricJson   Json?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  lesson       Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  questions    Question[]
+  submissions  Submission[]
+
+  @@index([lessonId])
+}
+
+model Question {
+  id            String     @id @default(uuid()) @db.Uuid
+  assessmentId  String     @db.Uuid
+  prompt        String
+  optionsJson   Json?
+  correctAnswer String?
+  points        Int        @default(1)
+  sortOrder     Int
+
+  assessment    Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@index([assessmentId, sortOrder])
+}
+
+model Submission {
+  id           String           @id @default(uuid()) @db.Uuid
+  enrollmentId String           @db.Uuid
+  assessmentId String           @db.Uuid
+  answersJson  Json
+  status       SubmissionStatus @default(SUBMITTED)
+  submittedAt  DateTime         @default(now())
+
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  grade        Grade?
+
+  @@index([enrollmentId, assessmentId])
+}
+
+model Grade {
+  id           String     @id @default(uuid()) @db.Uuid
+  submissionId String     @unique @db.Uuid
+  score        Float
+  maxScore     Float
+  passed       Boolean
+  feedback     String?
+  gradedByAi   Boolean    @default(false)
+  gradedAt     DateTime   @default(now())
+
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+}
+
+model Certificate {
+  id               String     @id @default(uuid()) @db.Uuid
+  enrollmentId     String     @unique @db.Uuid
+  verificationHash String     @unique
+  pdfS3Key         String
+  issuedAt         DateTime   @default(now())
+
+  enrollment       Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@index([verificationHash])
+}
+
+model AutomationRule {
+  id         String   @id @default(uuid()) @db.Uuid
+  courseId   String   @db.Uuid
+  trigger    String   // e.g., "enrollment.inactive_7d", "assessment.failed"
+  actionType String   // e.g., "SEND_AI_NUDGE", "UNLOCK_REMEDIAL_LESSON", "WEBHOOK"
+  configJson Json
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, trigger, isActive])
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  createdAt     DateTime     @default(now())
+  publishedAt   DateTime?
+
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  actorUserId    String?      @db.Uuid
+  action         String
+  resourceType   String
+  resourceId     String
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor          User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+}
