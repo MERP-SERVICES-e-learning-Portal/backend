@@ -11,6 +11,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./services/core-api/prisma/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lms_admin} -d ${POSTGRES_DB:-lms_core}"]
       interval: 5s
@@ -67,6 +68,7 @@ services:
     build:
       context: ./services/core-api
       dockerfile: ../../infra/docker/Dockerfile.api
+      target: production
     container_name: lms-core-api
     restart: unless-stopped
     env_file:
@@ -90,6 +92,7 @@ services:
     build:
       context: ./services/core-api
       dockerfile: ../../infra/docker/Dockerfile.api
+      target: production
     container_name: lms-workers
     restart: unless-stopped
     env_file:
@@ -107,6 +110,7 @@ services:
     build:
       context: ./services/ai-service
       dockerfile: ../../infra/docker/Dockerfile.ai
+      target: production
     container_name: lms-ai-service
     restart: unless-stopped
     env_file:

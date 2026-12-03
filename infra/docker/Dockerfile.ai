@@ -1,4 +1,4 @@
-# Multi-stage, non-root production Dockerfile for Python FastAPI AI Service
+# Multi-stage, multi-target Dockerfile for Python FastAPI AI Service
 FROM python:3.12-slim AS builder
 WORKDIR /app
 
@@ -8,7 +8,19 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r requirements.txt
 
-FROM python:3.12-slim AS runner
+# --- Development Target (Auto-Reload) ---
+FROM python:3.12-slim AS development
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+COPY --from=builder /opt/venv /opt/venv
+COPY ./app ./app
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+# --- Production Target (Hardened Non-Root) ---
+FROM python:3.12-slim AS production
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
