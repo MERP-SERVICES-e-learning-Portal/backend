@@ -1,0 +1,41 @@
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { RolesGuard } from './common/guards/auth.guard';
+import { PrismaService } from './common/prisma/prisma.service';
+import { RedisService } from './common/redis/redis.service';
+import { AssessmentsController } from './modules/assessments/assessments.controller';
+import { AssessmentsService } from './modules/assessments/assessments.service';
+import { AuthController } from './modules/auth/auth.controller';
+import { AuthService } from './modules/auth/auth.service';
+import { OutboxService } from './modules/automation/outbox.service';
+import { CertificatesController } from './modules/certificates/certificates.controller';
+import { CertificatesService } from './modules/certificates/certificates.service';
+import { CoursesController } from './modules/courses/courses.controller';
+import { CoursesService } from './modules/courses/courses.service';
+import { EnrollmentsController } from './modules/enrollments/enrollments.controller';
+import { EnrollmentsService } from './modules/enrollments/enrollments.service';
+import { HealthController } from './modules/health/health.controller';
+
+@Module({
+  imports: [JwtModule.register({})],
+  controllers: [
+    HealthController,
+    AuthController,
+    CoursesController,
+    EnrollmentsController,
+    AssessmentsController,
+    CertificatesController,
+  ],
+  providers: [
+    PrismaService,
+    RedisService,
+    RolesGuard,
+    AuthService,
+    CoursesService,
+    EnrollmentsService,
+    AssessmentsService,
+    CertificatesService,
+    OutboxService,
+  ],
+})
+export class AppModule {}
