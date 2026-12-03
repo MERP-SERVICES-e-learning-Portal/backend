@@ -1,12 +1,16 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { AuditService } from './common/audit/audit.service';
 import { RolesGuard } from './common/guards/auth.guard';
+import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { PrismaService } from './common/prisma/prisma.service';
 import { RedisService } from './common/redis/redis.service';
 import { AssessmentsController } from './modules/assessments/assessments.controller';
 import { AssessmentsService } from './modules/assessments/assessments.service';
 import { AuthController } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
+import { AutomationController } from './modules/automation/automation.controller';
+import { AutomationService } from './modules/automation/automation.service';
 import { OutboxService } from './modules/automation/outbox.service';
 import { CertificatesController } from './modules/certificates/certificates.controller';
 import { CertificatesService } from './modules/certificates/certificates.service';
@@ -25,16 +29,20 @@ import { HealthController } from './modules/health/health.controller';
     EnrollmentsController,
     AssessmentsController,
     CertificatesController,
+    AutomationController,
   ],
   providers: [
     PrismaService,
     RedisService,
+    AuditService,
     RolesGuard,
+    RateLimitGuard,
     AuthService,
     CoursesService,
     EnrollmentsService,
     AssessmentsService,
     CertificatesService,
+    AutomationService,
     OutboxService,
   ],
 })

@@ -14,6 +14,51 @@ export class EnrollmentsService {
     });
   }
 
+  async listMyEnrollments(userId: string) {
+    return this.prisma.enrollment.findMany({
+      where: { userId },
+      include: {
+        course: { select: { id: true, title: true, slug: true, description: true } },
+        certificate: { select: { verificationHash: true, issuedAt: true } },
+      },
+      orderBy: { lastActivityAt: 'desc' },
+    });
+  }
+
+  /** Returns enrollment progress plus computed drip-unlock status per module. */
+  async getEnrollmentDetail(userId: string, enrollmentId: string) {
+    const enrollment = await this.prisma.enrollment.findFirst({
+      where: { id: enrollmentId, userId },
+      include: {
+        course: {
+          include: {
+            modules: {
+              orderBy: { sortOrder: 'asc' },
+              include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+            },
+          },
+        },
+        lessonProgress: true,
+        certificate: true,
+      },
+    });
+    if (!enrollment) throw new NotFoundException('Enrollment not found');
+
+    const daysSinceEnroll = Math.floor(
+      (Date.now() - enrollment.enrolledAt.getTime()) / (1000 * 60 * 60 * 24),
+    );
+    const modulesWithDrip = enrollment.course.modules.map((mod) => ({
+      ...mod,
+      isUnlocked: daysSinceEnroll >= mod.unlockAfter,
+      unlocksInDays: Math.max(0, mod.unlockAfter - daysSinceEnroll),
+    }));
+
+    return {
+      ...enrollment,
+      course: { ...enrollment.course, modules: modulesWithDrip },
+    };
+  }
+
   /**
    * Idempotent lesson progress heartbeat.
    * Automatically recalculates course completion % and emits `course.completed` via Outbox.

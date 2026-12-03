@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { Job, Worker } from 'bullmq';
 import { AppModule } from './app.module';
 import { QUEUE_NAMES, RedisService } from './common/redis/redis.service';
+import { AutomationService } from './modules/automation/automation.service';
 import { OutboxService } from './modules/automation/outbox.service';
 import { CertificatesService } from './modules/certificates/certificates.service';
 
@@ -11,6 +12,7 @@ const logger = new Logger('LMSWorker');
 async function startWorkers() {
   const app = await NestFactory.createApplicationContext(AppModule);
   const outboxService = app.get(OutboxService);
+  const automationService = app.get(AutomationService);
   const certificatesService = app.get(CertificatesService);
   const redisService = app.get(RedisService);
 
@@ -42,7 +44,9 @@ async function startWorkers() {
     QUEUE_NAMES.AUTOMATION,
     async (job: Job<Record<string, unknown>>) => {
       logger.log(`Processing automation event=${job.name} job=${job.id}`);
-      // Routes to AI Service or evaluates AutomationRule triggers
+      if (job.name === 'submission.ai_grade_requested' && typeof job.data.submissionId === 'string') {
+        await automationService.gradeSubmissionWithAi(job.data.submissionId);
+      }
     },
     { connection, concurrency: 10 },
   );

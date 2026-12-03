@@ -45,3 +45,19 @@ class GradeSubmissionResponse(BaseModel):
     max_score: float
     passed: bool
     feedback: str
+
+
+class TranscriptSegment(BaseModel):
+    start_seconds: int = Field(..., ge=0)
+    end_seconds: int = Field(..., ge=0)
+    text: str = Field(..., min_length=1)
+
+
+class IngestTranscriptRequest(BaseModel):
+    media_asset_id: str
+    segments: List[TranscriptSegment]
+
+
+class IngestTranscriptResponse(BaseModel):
+    media_asset_id: str
+    chunks_indexed: int

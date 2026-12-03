@@ -32,3 +32,18 @@ def test_ai_grade_submission():
     )
     assert res.status_code == 200
     assert res.json()["passed"] is True
+
+
+def test_ai_ingest_transcript():
+    res = client.post(
+        "/ai/ingest/transcript",
+        json={
+            "media_asset_id": "asset-1",
+            "segments": [
+                {"start_seconds": 0, "end_seconds": 15, "text": "Welcome to distributed systems."},
+                {"start_seconds": 15, "end_seconds": 30, "text": "Today we cover the outbox pattern."},
+            ],
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["chunks_indexed"] == 2

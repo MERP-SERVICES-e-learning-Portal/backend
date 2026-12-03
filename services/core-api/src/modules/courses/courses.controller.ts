@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
-import { IsBoolean, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { CourseStatus, Role } from '@prisma/client';
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { CoursesService } from './courses.service';
 
@@ -58,6 +58,19 @@ class RegisterMediaDto {
   s3RawKey!: string;
 }
 
+class UpdateCourseStatusDto {
+  @IsEnum(CourseStatus)
+  status!: CourseStatus;
+}
+
+class PresignUploadDto {
+  @IsString()
+  filename!: string;
+
+  @IsString()
+  contentType!: string;
+}
+
 @ApiTags('Courses')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -70,10 +83,30 @@ export class CoursesController {
     return this.coursesService.listPublishedCourses(req.user.organizationId);
   }
 
+  @Get('search')
+  search(@Req() req: { user: AuthUser }, @Query('q') q = '') {
+    return this.coursesService.searchCourses(req.user.organizationId, q);
+  }
+
+  @Get(':courseId')
+  getById(@Req() req: { user: AuthUser }, @Param('courseId') courseId: string) {
+    return this.coursesService.getCourseById(req.user.organizationId, courseId);
+  }
+
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post()
   createCourse(@Req() req: { user: AuthUser }, @Body() dto: CreateCourseDto) {
     return this.coursesService.createCourse(req.user.organizationId, req.user.sub, dto);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Patch(':courseId/status')
+  updateStatus(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: UpdateCourseStatusDto,
+  ) {
+    return this.coursesService.updateCourseStatus(req.user.organizationId, courseId, dto.status);
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
@@ -89,8 +122,19 @@ export class CoursesController {
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Post('lessons/:lessonId/media/presign')
+  presignUpload(@Param('lessonId') lessonId: string, @Body() dto: PresignUploadDto) {
+    return this.coursesService.createPresignedUpload(lessonId, dto.filename, dto.contentType);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post('lessons/:lessonId/media')
   registerMedia(@Param('lessonId') lessonId: string, @Body() dto: RegisterMediaDto) {
     return this.coursesService.registerMediaAsset(lessonId, dto.s3RawKey);
+  }
+
+  @Get('lessons/:lessonId/playback')
+  playback(@Param('lessonId') lessonId: string) {
+    return this.coursesService.getLessonPlayback(lessonId);
   }
 }

@@ -66,6 +66,56 @@ export class AuthService {
     return this.issueTokens(user.id, user.email, user.organizationId, user.role);
   }
 
+  async refresh(refreshToken: string) {
+    try {
+      const payload = await this.jwtService.verifyAsync<{
+        sub: string;
+        email: string;
+        organizationId: string;
+        role: Role;
+        jti: string;
+        type?: string;
+      }>(refreshToken, {
+        secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
+      });
+
+      if (payload.type !== 'refresh' || (payload.jti && (await this.redis.isTokenRevoked(payload.jti)))) {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      // Rotate: revoke previous refresh token JTI
+      if (payload.jti) {
+        await this.redis.revokeToken(payload.jti, 7 * 24 * 3600);
+      }
+
+      const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+      if (!user || !user.isActive) {
+        throw new UnauthorizedException('Account inactive');
+      }
+
+      return this.issueTokens(user.id, user.email, user.organizationId, user.role);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+  }
+
+  async getProfile(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        organizationId: true,
+        createdAt: true,
+        organization: { select: { name: true, slug: true } },
+      },
+    });
+    if (!user) throw new UnauthorizedException('User not found');
+    return user;
+  }
+
   async logout(jti: string): Promise<{ revoked: boolean }> {
     await this.redis.revokeToken(jti, 900);
     return { revoked: true };

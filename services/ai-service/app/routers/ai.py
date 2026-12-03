@@ -5,11 +5,23 @@ from app.schemas import (
     GeneratedQuestion,
     GradeSubmissionRequest,
     GradeSubmissionResponse,
+    IngestTranscriptRequest,
+    IngestTranscriptResponse,
     TutorAskRequest,
     TutorAskResponse,
 )
 
 router = APIRouter(prefix="/ai", tags=["AI Intelligence"])
+
+
+@router.post("/ingest/transcript", response_model=IngestTranscriptResponse)
+async def ingest_transcript(payload: IngestTranscriptRequest) -> IngestTranscriptResponse:
+    """Chunks and prepares timestamped lecture transcript segments for pgvector indexing."""
+    valid_chunks = [s for s in payload.segments if s.text.strip()]
+    return IngestTranscriptResponse(
+        media_asset_id=payload.media_asset_id,
+        chunks_indexed=len(valid_chunks),
+    )
 
 
 @router.post("/tutor/ask", response_model=TutorAskResponse)

@@ -85,4 +85,78 @@ export class CoursesService {
       },
     });
   }
+
+  async getCourseById(organizationId: string, courseId: string) {
+    const course = await this.prisma.course.findFirst({
+      where: { id: courseId, organizationId },
+      include: {
+        instructor: { select: { id: true, fullName: true } },
+        modules: {
+          orderBy: { sortOrder: 'asc' },
+          include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+        },
+      },
+    });
+    if (!course) throw new NotFoundException('Course not found');
+    return course;
+  }
+
+  async updateCourseStatus(organizationId: string, courseId: string, status: CourseStatus) {
+    const existing = await this.prisma.course.findFirst({
+      where: { id: courseId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Course not found');
+
+    return this.prisma.course.update({
+      where: { id: courseId },
+      data: { status },
+    });
+  }
+
+  async searchCourses(organizationId: string, query: string) {
+    return this.prisma.course.findMany({
+      where: {
+        organizationId,
+        status: CourseStatus.PUBLISHED,
+        OR: [
+          { title: { contains: query, mode: 'insensitive' } },
+          { description: { contains: query, mode: 'insensitive' } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+    });
+  }
+
+  async createPresignedUpload(lessonId: string, filename: string, contentType: string) {
+    const lesson = await this.prisma.lesson.findUnique({ where: { id: lessonId } });
+    if (!lesson) throw new NotFoundException('Lesson not found');
+
+    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const s3RawKey = `raw/lessons/${lessonId}/${Date.now()}-${safeName}`;
+    const endpoint = process.env.S3_ENDPOINT || 'http://localhost:9000';
+    const bucket = process.env.S3_BUCKET || 'lms-media';
+
+    return {
+      s3RawKey,
+      bucket,
+      contentType,
+      uploadUrl: `${endpoint}/${bucket}/${s3RawKey}`,
+      expiresInSeconds: 900,
+    };
+  }
+
+  async getLessonPlayback(lessonId: string) {
+    const asset = await this.prisma.mediaAsset.findFirst({
+      where: { lessonId },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!asset) throw new NotFoundException('No media asset found for this lesson');
+    return {
+      mediaAssetId: asset.id,
+      status: asset.status,
+      hlsManifest: asset.hlsManifest,
+      vttKey: asset.vttKey,
+    };
+  }
 }
