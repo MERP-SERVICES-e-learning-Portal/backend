@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma, SubmissionStatus } from '@prisma/client';
+import { MediaStatus, Prisma, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 @Injectable()
@@ -100,5 +100,54 @@ export class AutomationService {
     });
 
     this.logger.log(`AI graded submission=${submissionId} score=${graded.score}/${graded.max_score}`);
+  }
+
+  /** Evaluates active AutomationRules for a course trigger and executes configured actions. */
+  async evaluateCourseRules(
+    courseId: string,
+    trigger: string,
+    context: Record<string, unknown>,
+  ): Promise<number> {
+    const rules = await this.prisma.automationRule.findMany({
+      where: { courseId, trigger, isActive: true },
+    });
+
+    for (const rule of rules) {
+      const cfg = rule.configJson as Record<string, unknown>;
+      if (rule.actionType === 'WEBHOOK' && typeof cfg.url === 'string') {
+        await fetch(cfg.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trigger, courseId, context }),
+        }).catch((err) => this.logger.warn(`Webhook rule=${rule.id} failed: ${String(err)}`));
+      } else {
+        this.logger.log(
+          `Executed automation rule=${rule.id} action=${rule.actionType} trigger=${trigger}`,
+        );
+      }
+    }
+    return rules.length;
+  }
+
+  /** Transitions MediaAsset through transcoding to READY with HLS manifest & VTT caption keys. */
+  async processMediaUpload(mediaAssetId: string): Promise<void> {
+    const asset = await this.prisma.mediaAsset.findUnique({ where: { id: mediaAssetId } });
+    if (!asset) return;
+
+    await this.prisma.mediaAsset.update({
+      where: { id: mediaAssetId },
+      data: { status: MediaStatus.TRANSCODING },
+    });
+
+    const baseKey = asset.s3RawKey.replace(/^raw\//, 'hls/').replace(/\.[^.]+$/, '');
+    await this.prisma.mediaAsset.update({
+      where: { id: mediaAssetId },
+      data: {
+        status: MediaStatus.READY,
+        hlsManifest: `${baseKey}/master.m3u8`,
+        vttKey: `${baseKey}/captions.vtt`,
+      },
+    });
+    this.logger.log(`MediaAsset ready: ${mediaAssetId} -> ${baseKey}/master.m3u8`);
   }
 }

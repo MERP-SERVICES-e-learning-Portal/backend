@@ -1,18 +1,29 @@
-# Multi-stage, non-root production Dockerfile for NestJS Core API & Workers
-FROM node:22-alpine AS builder
+# Multi-stage, multi-target Dockerfile for NestJS Core API & Workers
+FROM node:22-alpine AS base
 WORKDIR /app
-
 COPY package*.json ./
 RUN npm ci
 
+# --- Development Target (Hot Reload) ---
+FROM base AS development
+ENV NODE_ENV=development
 COPY prisma ./prisma
 RUN npx prisma generate
+COPY tsconfig*.json ./
+COPY src ./src
+EXPOSE 3000
+CMD ["npm", "run", "start:dev"]
 
+# --- Builder Stage ---
+FROM base AS builder
+COPY prisma ./prisma
+RUN npx prisma generate
 COPY tsconfig*.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-alpine AS runner
+# --- Production Target (Hardened Non-Root) ---
+FROM node:22-alpine AS production
 WORKDIR /app
 ENV NODE_ENV=production
 

@@ -55,6 +55,42 @@ enum OutboxStatus {
   FAILED
 }
 
+enum VerificationStatus {
+  UNVERIFIED
+  EMAIL_VERIFIED
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum GovernanceActionType {
+  PUBLISH_COURSE
+  ARCHIVE_COURSE
+  SUSPEND_USER
+  CREATE_AUTOMATION_RULE
+  APPROVE_USER_KYC
+}
+
+enum StorageZone {
+  KYC_PRIVATE
+  RAW_MEDIA
+  HLS_PROTECTED
+  CERTIFICATES
+}
+
+enum ScanStatus {
+  PENDING_SCAN
+  CLEAN
+  QUARANTINED
+}
+
 model Organization {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -63,32 +99,41 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users     User[]
-  courses   Course[]
-  auditLogs AuditLog[]
+  users            User[]
+  courses          Course[]
+  auditLogs        AuditLog[]
+  approvalRequests ApprovalRequest[]
+  storageObjects   StorageObject[]
 
   @@index([slug])
 }
 
 model User {
-  id             String       @id @default(uuid()) @db.Uuid
-  organizationId String       @db.Uuid
-  email          String
-  passwordHash   String
-  fullName       String
-  role           Role         @default(STUDENT)
-  isActive       Boolean      @default(true)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id                 String             @id @default(uuid()) @db.Uuid
+  organizationId     String             @db.Uuid
+  email              String
+  passwordHash       String
+  fullName           String
+  role               Role               @default(STUDENT)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  emailVerifiedAt    DateTime?
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  instructed     Course[]     @relation("CourseInstructor")
-  enrollments    Enrollment[]
-  auditLogs      AuditLog[]
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  instructed         Course[]           @relation("CourseInstructor")
+  enrollments        Enrollment[]
+  auditLogs          AuditLog[]
+  verifications      UserVerification[]
+  makerApprovals     ApprovalRequest[]  @relation("ApprovalMaker")
+  checkerApprovals   ApprovalRequest[]  @relation("ApprovalChecker")
+  storageObjects     StorageObject[]
 
   @@unique([organizationId, email])
   @@index([email])
   @@index([organizationId, role])
+  @@index([organizationId, verificationStatus])
 }
 
 model Course {
@@ -328,4 +373,63 @@ model AuditLog {
   actor          User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, createdAt])
+}
+
+model UserVerification {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @db.Uuid
+  documentType     String             // e.g., "PASSPORT", "NATIONAL_ID", "STUDENT_CARD"
+  documentNumber   String
+  s3DocumentKey    String
+  status           VerificationStatus @default(PENDING_REVIEW)
+  rejectionReason  String?
+  reviewedByUserId String?            @db.Uuid
+  submittedAt      DateTime           @default(now())
+  reviewedAt       DateTime?
+
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+model ApprovalRequest {
+  id               String               @id @default(uuid()) @db.Uuid
+  organizationId   String               @db.Uuid
+  makerId          String               @db.Uuid
+  checkerId        String?              @db.Uuid
+  actionType       GovernanceActionType
+  targetResourceId String
+  payloadJson      Json
+  reason           String?
+  status           ApprovalStatus       @default(PENDING)
+  decisionNote     String?
+  createdAt        DateTime             @default(now())
+  decidedAt        DateTime?
+
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  maker            User                 @relation("ApprovalMaker", fields: [makerId], references: [id], onDelete: Restrict)
+  checker          User?                @relation("ApprovalChecker", fields: [checkerId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
+  @@index([makerId])
+}
+
+model StorageObject {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  ownerUserId    String       @db.Uuid
+  zone           StorageZone
+  bucket         String
+  objectKey      String       @unique
+  mimeType       String
+  sizeBytes      BigInt       @default(0)
+  sha256Checksum String?
+  scanStatus     ScanStatus   @default(PENDING_SCAN)
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  owner          User         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, zone])
+  @@index([ownerUserId])
 }

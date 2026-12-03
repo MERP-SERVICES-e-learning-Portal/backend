@@ -1,0 +1,83 @@
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Injectable } from '@nestjs/common';
+import { ScanStatus, StorageZone } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+
+const ZONE_PREFIX: Record<StorageZone, string> = {
+  [StorageZone.KYC_PRIVATE]: 'kyc-private',
+  [StorageZone.RAW_MEDIA]: 'raw-media',
+  [StorageZone.HLS_PROTECTED]: 'hls-protected',
+  [StorageZone.CERTIFICATES]: 'certificates',
+};
+
+@Injectable()
+export class S3StorageService {
+  private readonly s3: S3Client;
+  private readonly bucket: string;
+
+  constructor(private readonly prisma: PrismaService) {
+    this.bucket = process.env.S3_BUCKET || 'lms-media';
+    this.s3 = new S3Client({
+      region: process.env.S3_REGION || 'us-east-1',
+      endpoint: process.env.S3_ENDPOINT || undefined,
+      forcePathStyle: Boolean(process.env.S3_ENDPOINT), // Required for MinIO / S3-compatible stores
+      credentials: {
+        accessKeyId: process.env.S3_ACCESS_KEY || 'minioadmin',
+        secretAccessKey: process.env.S3_SECRET_KEY || 'minioadmin_secret',
+      },
+    });
+  }
+
+  /** Creates a presigned PUT URL and records the object in the relational StorageObject table. */
+  async createPresignedUpload(input: {
+    organizationId: string;
+    ownerUserId: string;
+    zone: StorageZone;
+    filename: string;
+    mimeType: string;
+    sizeBytes?: number;
+  }) {
+    const safeName = input.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const objectKey = `${ZONE_PREFIX[input.zone]}/${input.organizationId}/${input.ownerUserId}/${randomUUID()}-${safeName}`;
+
+    const command = new PutObjectCommand({
+      Bucket: this.bucket,
+      Key: objectKey,
+      ContentType: input.mimeType,
+    });
+    const uploadUrl = await getSignedUrl(this.s3, command, { expiresIn: 900 });
+
+    const record = await this.prisma.storageObject.create({
+      data: {
+        organizationId: input.organizationId,
+        ownerUserId: input.ownerUserId,
+        zone: input.zone,
+        bucket: this.bucket,
+        objectKey,
+        mimeType: input.mimeType,
+        sizeBytes: BigInt(input.sizeBytes ?? 0),
+        scanStatus: ScanStatus.PENDING_SCAN,
+      },
+    });
+
+    return {
+      storageObjectId: record.id,
+      zone: input.zone,
+      bucket: this.bucket,
+      objectKey,
+      uploadUrl,
+      expiresInSeconds: 900,
+    };
+  }
+
+  /** Issues a short-lived presigned GET URL for private S3 objects (KYC docs, HLS, certificates). */
+  async createPresignedDownload(objectKey: string, expiresInSeconds = 120): Promise<string> {
+    const command = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: objectKey,
+    });
+    return getSignedUrl(this.s3, command, { expiresIn: expiresInSeconds });
+  }
+}

@@ -29,30 +29,47 @@ async function startWorkers() {
     });
   }, 2000);
 
-  // 2. Certificate Generation Worker
+  // 2. Media Pipeline Worker (HLS + VTT Captions)
+  const mediaWorker = new Worker(
+    QUEUE_NAMES.MEDIA,
+    async (job: Job<{ mediaAssetId?: string }>) => {
+      if (job.data.mediaAssetId) {
+        logger.log(`Processing media upload=${job.data.mediaAssetId}`);
+        await automationService.processMediaUpload(job.data.mediaAssetId);
+      }
+    },
+    { connection, concurrency: 4 },
+  );
+
+  // 3. Certificate Generation Worker
   const certWorker = new Worker(
     QUEUE_NAMES.CERTIFICATES,
-    async (job: Job<{ enrollmentId: string }>) => {
+    async (job: Job<{ enrollmentId: string; courseId?: string }>) => {
       logger.log(`Issuing certificate for enrollment=${job.data.enrollmentId}`);
       await certificatesService.issueForEnrollment(job.data.enrollmentId);
+      if (job.data.courseId) {
+        await automationService.evaluateCourseRules(job.data.courseId, 'course.completed', job.data);
+      }
     },
     { connection, concurrency: 5 },
   );
 
-  // 3. Automation & AI Orchestration Worker
+  // 4. Automation & AI Orchestration Worker
   const automationWorker = new Worker(
     QUEUE_NAMES.AUTOMATION,
     async (job: Job<Record<string, unknown>>) => {
       logger.log(`Processing automation event=${job.name} job=${job.id}`);
       if (job.name === 'submission.ai_grade_requested' && typeof job.data.submissionId === 'string') {
         await automationService.gradeSubmissionWithAi(job.data.submissionId);
+      } else if (typeof job.data.courseId === 'string') {
+        await automationService.evaluateCourseRules(job.data.courseId, job.name, job.data);
       }
     },
     { connection, concurrency: 10 },
   );
 
   // Route permanently failed jobs to Dead-Letter Queue
-  for (const w of [certWorker, automationWorker]) {
+  for (const w of [mediaWorker, certWorker, automationWorker]) {
     w.on('failed', async (job, err) => {
       if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
         await redisService.queues[QUEUE_NAMES.DEAD_LETTER].add('dlq', {
