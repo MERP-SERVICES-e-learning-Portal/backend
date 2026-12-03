@@ -1,4 +1,4 @@
-name: CD — Publish Images & Deploy to Kubernetes
+name: CD — Publish Backend Container Images
 
 on:
   push:
@@ -14,8 +14,8 @@ env:
   IMAGE_PREFIX: ${{ github.repository_owner }}
 
 jobs:
-  publish-and-deploy:
-    name: Push GHCR Images & Rollout K8s
+  publish-images:
+    name: Build & Push Backend Images to GHCR
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: services/core-api
-          file: infra/docker/Dockerfile.api
+          file: services/core-api/Dockerfile
           target: production
           push: true
           tags: |
@@ -44,29 +44,9 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: services/ai-service
-          file: infra/docker/Dockerfile.ai
+          file: services/ai-service/Dockerfile
           target: production
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/lms-ai-service:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/lms-ai-service:${{ github.sha }}
-
-      - name: Deploy to Kubernetes (when KUBE_CONFIG_DATA secret is configured)
-        env:
-          KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
-        run: |
-          if [ -z "$KUBE_CONFIG_DATA" ]; then
-            echo "KUBE_CONFIG_DATA secret not set; skipping Kubernetes rollout."
-            exit 0
-          fi
-          mkdir -p ~/.kube
-          echo "$KUBE_CONFIG_DATA" | base64 -d > ~/.kube/config
-          kubectl apply -f infra/k8s/namespace.yaml
-          kubectl apply -f infra/k8s/configmap.yaml
-          kubectl apply -f infra/k8s/redis.yaml
-          kubectl apply -f infra/k8s/core-api.yaml
-          kubectl apply -f infra/k8s/workers.yaml
-          kubectl apply -f infra/k8s/ai-service.yaml
-          kubectl apply -f infra/k8s/ingress.yaml
-          kubectl rollout status deployment/lms-core-api -n lms-prod --timeout=120s
-          kubectl rollout status deployment/lms-ai-service -n lms-prod --timeout=120s

@@ -55,7 +55,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: services/core-api
-          file: infra/docker/Dockerfile.api
+          file: services/core-api/Dockerfile
           target: production
           push: false
           cache-from: type=gha
@@ -64,7 +64,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: services/ai-service
-          file: infra/docker/Dockerfile.ai
+          file: services/ai-service/Dockerfile
           target: production
           push: false
           cache-from: type=gha

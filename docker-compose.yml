@@ -67,7 +67,7 @@ services:
   core-api:
     build:
       context: ./services/core-api
-      dockerfile: ../../infra/docker/Dockerfile.api
+      dockerfile: Dockerfile
       target: production
     container_name: lms-core-api
     restart: unless-stopped
@@ -91,7 +91,7 @@ services:
   workers:
     build:
       context: ./services/core-api
-      dockerfile: ../../infra/docker/Dockerfile.api
+      dockerfile: Dockerfile
       target: production
     container_name: lms-workers
     restart: unless-stopped
@@ -109,7 +109,7 @@ services:
   ai-service:
     build:
       context: ./services/ai-service
-      dockerfile: ../../infra/docker/Dockerfile.ai
+      dockerfile: Dockerfile
       target: production
     container_name: lms-ai-service
     restart: unless-stopped

@@ -1,9 +1,9 @@
-.PHONY: help dev-up dev-down dev-logs prod-up prod-down prod-build db-migrate db-seed db-push db-studio db-backup k8s-apply k8s-status k8s-delete push
+.PHONY: help dev-up dev-down dev-logs prod-up prod-down prod-build db-migrate db-seed db-push db-studio db-backup push
 
 COMPOSE_DEV  = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
 
-help: ## Show available DevOps, Docker, Database, K8s & Git commands
+help: ## Show available Docker, Database & Git commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 # --- Docker Development ---
@@ -43,23 +43,6 @@ db-backup: ## Dump PostgreSQL database to backups/ directory
 	@mkdir -p backups
 	docker exec lms-postgres pg_dump -U $${POSTGRES_USER:-lms_admin} $${POSTGRES_DB:-lms_core} > backups/lms_$$(date +%Y%m%d_%H%M%S).sql
 	@echo "Backup saved to backups/"
-
-# --- Kubernetes ---
-k8s-apply: ## Apply all Kubernetes manifests to cluster
-	kubectl apply -f infra/k8s/namespace.yaml
-	kubectl apply -f infra/k8s/configmap.yaml
-	kubectl apply -f infra/k8s/redis.yaml
-	kubectl apply -f infra/k8s/postgres.yaml
-	kubectl apply -f infra/k8s/core-api.yaml
-	kubectl apply -f infra/k8s/workers.yaml
-	kubectl apply -f infra/k8s/ai-service.yaml
-	kubectl apply -f infra/k8s/ingress.yaml
-
-k8s-status: ## Check pods, services, and HPA status in lms-prod namespace
-	kubectl get pods,svc,hpa -n lms-prod
-
-k8s-delete: ## Tear down lms-prod Kubernetes resources
-	kubectl delete namespace lms-prod
 
 # --- Git Workflow ---
 push: ## Stage, commit, and push current branch: make push msg="feat: your message"

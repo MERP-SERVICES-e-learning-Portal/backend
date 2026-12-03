@@ -5,6 +5,7 @@ import { RolesGuard } from './common/guards/auth.guard';
 import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { PrismaService } from './common/prisma/prisma.service';
 import { RedisService } from './common/redis/redis.service';
+import { S3StorageService } from './common/storage/s3-storage.service';
 import { AnalyticsController } from './modules/analytics/analytics.controller';
 import { AssessmentsController } from './modules/assessments/assessments.controller';
 import { AssessmentsService } from './modules/assessments/assessments.service';
@@ -20,7 +21,13 @@ import { CoursesService } from './modules/courses/courses.service';
 import { EnrollmentsController } from './modules/enrollments/enrollments.controller';
 import { EnrollmentsService } from './modules/enrollments/enrollments.service';
 import { EventsController } from './modules/events/events.controller';
+import { AdminController } from './modules/governance/admin.controller';
+import { GovernanceService } from './modules/governance/governance.service';
+import { SuperAdminController } from './modules/governance/super-admin.controller';
 import { HealthController } from './modules/health/health.controller';
+import { StudentController } from './modules/student/student.controller';
+import { VerificationController } from './modules/verification/verification.controller';
+import { VerificationService } from './modules/verification/verification.service';
 
 @Module({
   imports: [JwtModule.register({})],
@@ -34,10 +41,15 @@ import { HealthController } from './modules/health/health.controller';
     AutomationController,
     AnalyticsController,
     EventsController,
+    VerificationController,
+    AdminController,
+    SuperAdminController,
+    StudentController,
   ],
   providers: [
     PrismaService,
     RedisService,
+    S3StorageService,
     AuditService,
     RolesGuard,
     RateLimitGuard,
@@ -48,6 +60,8 @@ import { HealthController } from './modules/health/health.controller';
     CertificatesService,
     AutomationService,
     OutboxService,
+    VerificationService,
+    GovernanceService,
   ],
 })
 export class AppModule {}
