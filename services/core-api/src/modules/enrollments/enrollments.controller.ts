@@ -34,10 +34,16 @@ export class EnrollmentsController {
 
   @Post(':enrollmentId/lessons/:lessonId/heartbeat')
   heartbeat(
+    @Req() req: { user: AuthUser },
     @Param('enrollmentId') enrollmentId: string,
     @Param('lessonId') lessonId: string,
     @Body() dto: HeartbeatDto,
   ) {
-    return this.enrollmentsService.recordProgress(enrollmentId, lessonId, dto.watchedSeconds);
+    return this.enrollmentsService.recordProgress(
+      req.user.sub,
+      enrollmentId,
+      lessonId,
+      dto.watchedSeconds,
+    );
   }
 }

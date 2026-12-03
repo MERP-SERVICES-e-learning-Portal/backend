@@ -111,14 +111,22 @@ export class CoursesController {
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post(':courseId/modules')
-  addModule(@Param('courseId') courseId: string, @Body() dto: CreateModuleDto) {
-    return this.coursesService.addModule(courseId, dto);
+  addModule(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: CreateModuleDto,
+  ) {
+    return this.coursesService.addModule(req.user.organizationId, courseId, dto);
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post('modules/:moduleId/lessons')
-  addLesson(@Param('moduleId') moduleId: string, @Body() dto: CreateLessonDto) {
-    return this.coursesService.addLesson(moduleId, dto);
+  addLesson(
+    @Req() req: { user: AuthUser },
+    @Param('moduleId') moduleId: string,
+    @Body() dto: CreateLessonDto,
+  ) {
+    return this.coursesService.addLesson(req.user.organizationId, moduleId, dto);
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)

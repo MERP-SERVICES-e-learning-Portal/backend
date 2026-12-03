@@ -5,6 +5,7 @@ import { RolesGuard } from './common/guards/auth.guard';
 import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { PrismaService } from './common/prisma/prisma.service';
 import { RedisService } from './common/redis/redis.service';
+import { AnalyticsController } from './modules/analytics/analytics.controller';
 import { AssessmentsController } from './modules/assessments/assessments.controller';
 import { AssessmentsService } from './modules/assessments/assessments.service';
 import { AuthController } from './modules/auth/auth.controller';
@@ -18,6 +19,7 @@ import { CoursesController } from './modules/courses/courses.controller';
 import { CoursesService } from './modules/courses/courses.service';
 import { EnrollmentsController } from './modules/enrollments/enrollments.controller';
 import { EnrollmentsService } from './modules/enrollments/enrollments.service';
+import { EventsController } from './modules/events/events.controller';
 import { HealthController } from './modules/health/health.controller';
 
 @Module({
@@ -30,6 +32,8 @@ import { HealthController } from './modules/health/health.controller';
     AssessmentsController,
     CertificatesController,
     AutomationController,
+    AnalyticsController,
+    EventsController,
   ],
   providers: [
     PrismaService,

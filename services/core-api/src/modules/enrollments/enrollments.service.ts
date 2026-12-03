@@ -63,9 +63,14 @@ export class EnrollmentsService {
    * Idempotent lesson progress heartbeat.
    * Automatically recalculates course completion % and emits `course.completed` via Outbox.
    */
-  async recordProgress(enrollmentId: string, lessonId: string, watchedSeconds: number) {
-    const enrollment = await this.prisma.enrollment.findUnique({
-      where: { id: enrollmentId },
+  async recordProgress(
+    userId: string,
+    enrollmentId: string,
+    lessonId: string,
+    watchedSeconds: number,
+  ) {
+    const enrollment = await this.prisma.enrollment.findFirst({
+      where: { id: enrollmentId, userId },
       include: { course: { include: { modules: { include: { lessons: true } } } } },
     });
     if (!enrollment) throw new NotFoundException('Enrollment not found');

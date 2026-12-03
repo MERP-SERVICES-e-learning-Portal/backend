@@ -24,7 +24,14 @@ export class CoursesService {
     });
   }
 
-  async addModule(courseId: string, dto: { title: string; sortOrder: number; unlockAfter?: number }) {
+  async addModule(
+    organizationId: string,
+    courseId: string,
+    dto: { title: string; sortOrder: number; unlockAfter?: number },
+  ) {
+    const course = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
+    if (!course) throw new NotFoundException('Course not found');
+
     return this.prisma.module.create({
       data: {
         courseId,
@@ -36,9 +43,15 @@ export class CoursesService {
   }
 
   async addLesson(
+    organizationId: string,
     moduleId: string,
     dto: { title: string; sortOrder: number; durationSeconds?: number; isPreview?: boolean },
   ) {
+    const mod = await this.prisma.module.findFirst({
+      where: { id: moduleId, course: { organizationId } },
+    });
+    if (!mod) throw new NotFoundException('Module not found');
+
     return this.prisma.lesson.create({
       data: {
         moduleId,
