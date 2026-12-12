@@ -7,8 +7,9 @@ import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard'
 import { AuthService } from './auth.service';
 
 class RegisterDto {
+  @IsOptional()
   @IsString()
-  organizationSlug!: string;
+  organizationSlug?: string;
 
   @IsOptional()
   @IsString()
@@ -30,8 +31,9 @@ class RegisterDto {
 }
 
 class LoginDto {
+  @IsOptional()
   @IsString()
-  organizationSlug!: string;
+  organizationSlug?: string;
 
   @IsEmail()
   email!: string;
@@ -75,7 +77,7 @@ export class AuthController {
   @RateLimit(10, 60)
   @Post('login')
   login(@Body() dto: LoginDto) {
-    return this.authService.login(dto.organizationSlug, dto.email, dto.password);
+    return this.authService.login(dto.email, dto.password, dto.organizationSlug);
   }
 
   @RateLimit(20, 60)
