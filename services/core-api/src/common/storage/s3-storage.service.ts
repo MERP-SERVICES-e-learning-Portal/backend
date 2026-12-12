@@ -2,7 +2,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable } from '@nestjs/common';
 import { ScanStatus, StorageZone } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 const ZONE_PREFIX: Record<StorageZone, string> = {
@@ -79,5 +79,41 @@ export class S3StorageService {
       Key: objectKey,
     });
     return getSignedUrl(this.s3, command, { expiresIn: expiresInSeconds });
+  }
+
+  /** Uploads a server-generated buffer (e.g., PDF certificate) to S3 and tracks it in StorageObject. */
+  async uploadBuffer(input: {
+    organizationId: string;
+    ownerUserId: string;
+    zone: StorageZone;
+    objectKey: string;
+    buffer: Buffer;
+    mimeType: string;
+  }) {
+    const sha256Checksum = createHash('sha256').update(input.buffer).digest('hex');
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: input.objectKey,
+        Body: input.buffer,
+        ContentType: input.mimeType,
+      }),
+    );
+
+    return this.prisma.storageObject.upsert({
+      where: { objectKey: input.objectKey },
+      update: { sizeBytes: BigInt(input.buffer.length), sha256Checksum, scanStatus: ScanStatus.CLEAN },
+      create: {
+        organizationId: input.organizationId,
+        ownerUserId: input.ownerUserId,
+        zone: input.zone,
+        bucket: this.bucket,
+        objectKey: input.objectKey,
+        mimeType: input.mimeType,
+        sizeBytes: BigInt(input.buffer.length),
+        sha256Checksum,
+        scanStatus: ScanStatus.CLEAN,
+      },
+    });
   }
 }

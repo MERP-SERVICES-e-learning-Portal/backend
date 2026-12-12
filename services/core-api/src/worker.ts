@@ -22,12 +22,19 @@ async function startWorkers() {
     password: process.env.REDIS_PASSWORD || undefined,
   };
 
-  // 1. Outbox Poller Loop
+  // 1. Outbox Poller Loop (multi-worker safe via FOR UPDATE SKIP LOCKED)
   setInterval(() => {
     outboxService.dispatchPendingEvents().catch((err) => {
       logger.error(`Outbox poll error: ${String(err)}`);
     });
   }, 2000);
+
+  // 1b. Scheduled Cron Automations (every 60s)
+  setInterval(() => {
+    automationService.runScheduledAutomations().catch((err) => {
+      logger.error(`Scheduled automation error: ${String(err)}`);
+    });
+  }, 60000);
 
   // 2. Media Pipeline Worker (HLS + VTT Captions)
   const mediaWorker = new Worker(

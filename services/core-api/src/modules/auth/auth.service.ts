@@ -116,6 +116,24 @@ export class AuthService {
     return user;
   }
 
+  async updateProfile(userId: string, fullName: string) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { fullName },
+      select: { id: true, email: true, fullName: true, role: true, organizationId: true },
+    });
+  }
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    return { changed: true };
+  }
+
   async logout(jti: string): Promise<{ revoked: boolean }> {
     await this.redis.revokeToken(jti, 900);
     return { revoked: true };

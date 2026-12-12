@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AssessmentType, Role } from '@prisma/client';
 import { Type } from 'class-transformer';
@@ -12,7 +12,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
+import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { AssessmentsService } from './assessments.service';
 
 class QuestionDto {
@@ -74,6 +74,12 @@ export class AssessmentsController {
       rubricJson: dto.rubricJson as never,
       questions: dto.questions.map((q) => ({ ...q, optionsJson: q.optionsJson as never })),
     });
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('courses/:courseId')
+  listForCourse(@Req() req: { user: AuthUser }, @Param('courseId') courseId: string) {
+    return this.assessmentsService.listCourseAssessments(req.user.organizationId, courseId);
   }
 
   @Get(':assessmentId')

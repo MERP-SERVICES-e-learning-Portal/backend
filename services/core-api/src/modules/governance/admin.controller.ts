@@ -14,11 +14,40 @@ class ReasonDto {
 @ApiTags('Admin Portal (Maker)')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+@Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
 @Controller('admin')
 export class AdminController {
   constructor(private readonly governanceService: GovernanceService) {}
 
+  @Get('dashboard')
+  getDashboard(@Req() req: { user: AuthUser }) {
+    return this.governanceService.getAdminDashboard(req.user.organizationId);
+  }
+
+  @Get('courses')
+  listOrgCourses(@Req() req: { user: AuthUser }) {
+    return this.governanceService.listOrgCourses(req.user.organizationId);
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('students')
+  listStudents(@Req() req: { user: AuthUser }) {
+    return this.governanceService.listStudents(req.user.organizationId);
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('students/:userId')
+  getStudentDetail(@Req() req: { user: AuthUser }, @Param('userId') userId: string) {
+    return this.governanceService.getStudentDetail(req.user.organizationId, userId);
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('certificates')
+  listCertificates(@Req() req: { user: AuthUser }) {
+    return this.governanceService.listCertificates(req.user.organizationId);
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('verifications/pending')
   listPendingVerifications(@Req() req: { user: AuthUser }) {
     return this.governanceService.listPendingVerifications(req.user.organizationId);

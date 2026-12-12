@@ -68,6 +68,17 @@ export class AssessmentsService {
     });
   }
 
+  async listCourseAssessments(organizationId: string, courseId: string) {
+    return this.prisma.assessment.findMany({
+      where: { lesson: { module: { course: { id: courseId, organizationId } } } },
+      include: {
+        lesson: { select: { id: true, title: true } },
+        _count: { select: { submissions: true, questions: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async submitAssessment(
     enrollmentId: string,
     assessmentId: string,
