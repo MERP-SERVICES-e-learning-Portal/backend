@@ -1,6 +1,12 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Role } from '@prisma/client';
+import {
+  ApprovalStatus,
+  GovernanceActionType,
+  OutboxStatus,
+  Role,
+  VerificationStatus,
+} from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -15,19 +21,24 @@ export class AuthService {
   ) {}
 
   async register(input: {
-    organizationSlug: string;
+    organizationSlug?: string;
     organizationName?: string;
     email: string;
     password: string;
     fullName: string;
     role?: Role;
   }) {
+    if (input.role === Role.SUPER_ADMIN) {
+      throw new ForbiddenException('SUPER_ADMIN accounts cannot be self-registered.');
+    }
+
+    const slug = input.organizationSlug?.trim() || process.env.DEFAULT_ORG_SLUG || 'merp-services';
     const org = await this.prisma.organization.upsert({
-      where: { slug: input.organizationSlug },
+      where: { slug },
       update: {},
       create: {
-        slug: input.organizationSlug,
-        name: input.organizationName || input.organizationSlug,
+        slug,
+        name: input.organizationName || slug,
       },
     });
 
@@ -38,27 +49,84 @@ export class AuthService {
       throw new ConflictException('User already exists in this organization');
     }
 
+    const assignedRole = input.role || Role.STUDENT;
+    const isPortalApplicant = assignedRole === Role.INSTRUCTOR || assignedRole === Role.ORG_ADMIN;
     const passwordHash = await bcrypt.hash(input.password, 12);
-    const user = await this.prisma.user.create({
-      data: {
-        organizationId: org.id,
-        email: input.email,
-        passwordHash,
-        fullName: input.fullName,
-        role: input.role || Role.STUDENT,
-      },
+
+    const user = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          organizationId: org.id,
+          email: input.email,
+          passwordHash,
+          fullName: input.fullName,
+          role: assignedRole,
+          verificationStatus: isPortalApplicant
+            ? VerificationStatus.PENDING_REVIEW
+            : VerificationStatus.UNVERIFIED,
+        },
+      });
+
+      if (isPortalApplicant) {
+        const verification = await tx.userVerification.create({
+          data: {
+            userId: created.id,
+            documentType: 'PORTAL_SIGNUP',
+            documentNumber: assignedRole,
+            s3DocumentKey: `signup/${created.id}`,
+            status: VerificationStatus.PENDING_REVIEW,
+          },
+        });
+
+        const approval = await tx.approvalRequest.create({
+          data: {
+            organizationId: org.id,
+            makerId: created.id,
+            actionType: GovernanceActionType.APPROVE_USER_KYC,
+            targetResourceId: verification.id,
+            payloadJson: { verificationId: verification.id, requestedRole: assignedRole, email: created.email },
+            reason: `New ${assignedRole} portal registration awaiting Super Admin approval`,
+            status: ApprovalStatus.PENDING,
+          },
+        });
+
+        await tx.outboxEvent.create({
+          data: {
+            aggregateType: 'ApprovalRequest',
+            aggregateId: approval.id,
+            eventType: 'governance.approval_requested',
+            payload: {
+              approvalId: approval.id,
+              organizationId: org.id,
+              actionType: approval.actionType,
+              makerId: created.id,
+            },
+            status: OutboxStatus.PENDING,
+          },
+        });
+      }
+
+      return created;
     });
 
     return this.issueTokens(user.id, user.email, user.organizationId, user.role);
   }
 
-  async login(organizationSlug: string, email: string, password: string) {
-    const org = await this.prisma.organization.findUnique({ where: { slug: organizationSlug } });
-    if (!org) throw new UnauthorizedException('Invalid credentials');
+  async login(email: string, password: string, organizationSlug?: string) {
+    let user = null;
+    if (organizationSlug?.trim()) {
+      const org = await this.prisma.organization.findUnique({ where: { slug: organizationSlug.trim() } });
+      if (!org) throw new UnauthorizedException('Invalid credentials');
+      user = await this.prisma.user.findUnique({
+        where: { organizationId_email: { organizationId: org.id, email } },
+      });
+    } else {
+      user = await this.prisma.user.findFirst({
+        where: { email, isActive: true },
+        orderBy: { createdAt: 'asc' },
+      });
+    }
 
-    const user = await this.prisma.user.findUnique({
-      where: { organizationId_email: { organizationId: org.id, email } },
-    });
     if (!user || !user.isActive || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid credentials');
     }
@@ -107,6 +175,7 @@ export class AuthService {
         email: true,
         fullName: true,
         role: true,
+        verificationStatus: true,
         organizationId: true,
         createdAt: true,
         organization: { select: { name: true, slug: true } },
@@ -114,6 +183,24 @@ export class AuthService {
     });
     if (!user) throw new UnauthorizedException('User not found');
     return user;
+  }
+
+  async updateProfile(userId: string, fullName: string) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { fullName },
+      select: { id: true, email: true, fullName: true, role: true, organizationId: true },
+    });
+  }
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    return { changed: true };
   }
 
   async logout(jti: string): Promise<{ revoked: boolean }> {

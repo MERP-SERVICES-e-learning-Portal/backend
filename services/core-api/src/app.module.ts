@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { AuditService } from './common/audit/audit.service';
 import { RolesGuard } from './common/guards/auth.guard';
 import { RateLimitGuard } from './common/guards/rate-limit.guard';
+import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
 import { PrismaService } from './common/prisma/prisma.service';
 import { RedisService } from './common/redis/redis.service';
 import { S3StorageService } from './common/storage/s3-storage.service';
@@ -14,6 +16,7 @@ import { AuthService } from './modules/auth/auth.service';
 import { AutomationController } from './modules/automation/automation.controller';
 import { AutomationService } from './modules/automation/automation.service';
 import { OutboxService } from './modules/automation/outbox.service';
+import { CertificatePdfService } from './modules/certificates/certificate-pdf.service';
 import { CertificatesController } from './modules/certificates/certificates.controller';
 import { CertificatesService } from './modules/certificates/certificates.service';
 import { CoursesController } from './modules/courses/courses.controller';
@@ -57,11 +60,13 @@ import { VerificationService } from './modules/verification/verification.service
     CoursesService,
     EnrollmentsService,
     AssessmentsService,
+    CertificatePdfService,
     CertificatesService,
     AutomationService,
     OutboxService,
     VerificationService,
     GovernanceService,
+    { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
   ],
 })
 export class AppModule {}

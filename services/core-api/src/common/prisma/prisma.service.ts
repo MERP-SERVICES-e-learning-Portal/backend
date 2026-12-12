@@ -5,6 +5,9 @@ import { PrismaClient } from '@prisma/client';
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     await this.$connect();
+    await this.$executeRawUnsafe(
+      'CREATE INDEX IF NOT EXISTS idx_transcript_embedding ON "TranscriptChunk" USING hnsw (embedding vector_cosine_ops)',
+    ).catch(() => undefined);
   }
 
   async onModuleDestroy(): Promise<void> {

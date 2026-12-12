@@ -145,6 +145,7 @@ model Course {
   description    String
   status         CourseStatus @default(DRAFT)
   passingScore   Int          @default(70)
+  version        Int          @default(1)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -403,6 +404,7 @@ model ApprovalRequest {
   reason           String?
   status           ApprovalStatus       @default(PENDING)
   decisionNote     String?
+  version          Int                  @default(1)
   createdAt        DateTime             @default(now())
   decidedAt        DateTime?
 

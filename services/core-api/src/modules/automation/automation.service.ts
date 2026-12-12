@@ -1,12 +1,27 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { MediaStatus, Prisma, SubmissionStatus } from '@prisma/client';
+import { EnrollmentStatus, MediaStatus, Prisma, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
 
 @Injectable()
 export class AutomationService {
   private readonly logger = new Logger(AutomationService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
+
+  async publishOrgEvent(
+    organizationId: string,
+    type: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    await this.redis.client.publish(
+      `lms:events:org:${organizationId}`,
+      JSON.stringify({ type, payload, at: new Date().toISOString() }),
+    );
+  }
 
   async createRule(
     courseId: string,
@@ -129,9 +144,12 @@ export class AutomationService {
     return rules.length;
   }
 
-  /** Transitions MediaAsset through transcoding to READY with HLS manifest & VTT caption keys. */
+  /** Transitions MediaAsset through transcoding to READY, indexes transcript in pgvector, and broadcasts SSE. */
   async processMediaUpload(mediaAssetId: string): Promise<void> {
-    const asset = await this.prisma.mediaAsset.findUnique({ where: { id: mediaAssetId } });
+    const asset = await this.prisma.mediaAsset.findUnique({
+      where: { id: mediaAssetId },
+      include: { lesson: { include: { module: { include: { course: true } } } } },
+    });
     if (!asset) return;
 
     await this.prisma.mediaAsset.update({
@@ -148,6 +166,48 @@ export class AutomationService {
         vttKey: `${baseKey}/captions.vtt`,
       },
     });
+
+    const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    await fetch(`${aiUrl}/ai/ingest/transcript`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        media_asset_id: mediaAssetId,
+        segments: [
+          {
+            start_seconds: 0,
+            end_seconds: Math.max(60, asset.lesson.durationSeconds || 60),
+            text: `Lesson: ${asset.lesson.title}. Course: ${asset.lesson.module.course.title}.`,
+          },
+        ],
+      }),
+    }).catch((err) => this.logger.warn(`AI transcript ingest skipped: ${String(err)}`));
+
+    await this.publishOrgEvent(asset.lesson.module.course.organizationId, 'media.ready', {
+      mediaAssetId,
+      lessonId: asset.lessonId,
+      hlsManifest: `${baseKey}/master.m3u8`,
+    });
     this.logger.log(`MediaAsset ready: ${mediaAssetId} -> ${baseKey}/master.m3u8`);
+  }
+
+  /** Scheduled Cron job: detects 7-day inactive learners and evaluates inactivity rules. */
+  async runScheduledAutomations(): Promise<number> {
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const inactive = await this.prisma.enrollment.findMany({
+      where: {
+        status: EnrollmentStatus.IN_PROGRESS,
+        lastActivityAt: { lt: sevenDaysAgo },
+      },
+      take: 50,
+    });
+
+    for (const enr of inactive) {
+      await this.evaluateCourseRules(enr.courseId, 'enrollment.inactive_7d', {
+        enrollmentId: enr.id,
+        userId: enr.userId,
+      });
+    }
+    return inactive.length;
   }
 }

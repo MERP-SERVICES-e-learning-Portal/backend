@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -7,9 +8,11 @@ import {
 import {
   ApprovalStatus,
   CourseStatus,
+  EnrollmentStatus,
   GovernanceActionType,
   OutboxStatus,
   Prisma,
+  Role,
   VerificationStatus,
 } from '@prisma/client';
 import { AuditService } from '../../common/audit/audit.service';
@@ -51,7 +54,12 @@ export class GovernanceService {
           aggregateType: 'ApprovalRequest',
           aggregateId: req.id,
           eventType: 'governance.approval_requested',
-          payload: { approvalId: req.id, actionType: req.actionType, makerId: req.makerId },
+          payload: {
+            approvalId: req.id,
+            organizationId: input.organizationId,
+            actionType: req.actionType,
+            makerId: req.makerId,
+          },
           status: OutboxStatus.PENDING,
         },
       });
@@ -89,19 +97,44 @@ export class GovernanceService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.approvalRequest.update({
-        where: { id: request.id },
+      const claim = await tx.approvalRequest.updateMany({
+        where: {
+          id: request.id,
+          status: ApprovalStatus.PENDING,
+          version: request.version,
+        },
         data: {
           checkerId: input.checkerId,
           status: input.decision === 'APPROVE' ? ApprovalStatus.APPROVED : ApprovalStatus.REJECTED,
           decisionNote: input.decisionNote,
           decidedAt: new Date(),
+          version: { increment: 1 },
         },
       });
+      if (claim.count === 0) {
+        throw new ConflictException('Approval request was modified concurrently; please refresh.');
+      }
+
+      const updated = await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } });
 
       if (input.decision === 'APPROVE') {
         await this.executeApprovedAction(tx, request.actionType, request.targetResourceId, input.checkerId);
       }
+
+      await tx.outboxEvent.create({
+        data: {
+          aggregateType: 'ApprovalRequest',
+          aggregateId: request.id,
+          eventType: 'governance.approval_decided',
+          payload: {
+            approvalId: request.id,
+            organizationId: input.organizationId,
+            decision: input.decision,
+            actionType: request.actionType,
+          },
+          status: OutboxStatus.PENDING,
+        },
+      });
 
       await tx.auditLog.create({
         data: {
@@ -188,6 +221,124 @@ export class GovernanceService {
       include: { actor: { select: { id: true, fullName: true, email: true, role: true } } },
       orderBy: { createdAt: 'desc' },
       take: 100,
+    });
+  }
+
+  async getAdminDashboard(organizationId: string) {
+    const [
+      totalStudents,
+      verifiedStudents,
+      pendingKycCount,
+      pendingApprovalsCount,
+      draftCourses,
+      publishedCourses,
+      archivedCourses,
+      totalEnrollments,
+      completedEnrollments,
+    ] = await Promise.all([
+      this.prisma.user.count({ where: { organizationId, role: Role.STUDENT } }),
+      this.prisma.user.count({
+        where: { organizationId, role: Role.STUDENT, verificationStatus: VerificationStatus.VERIFIED },
+      }),
+      this.prisma.userVerification.count({
+        where: { status: VerificationStatus.PENDING_REVIEW, user: { organizationId } },
+      }),
+      this.prisma.approvalRequest.count({
+        where: { organizationId, status: ApprovalStatus.PENDING },
+      }),
+      this.prisma.course.count({ where: { organizationId, status: CourseStatus.DRAFT } }),
+      this.prisma.course.count({ where: { organizationId, status: CourseStatus.PUBLISHED } }),
+      this.prisma.course.count({ where: { organizationId, status: CourseStatus.ARCHIVED } }),
+      this.prisma.enrollment.count({ where: { course: { organizationId } } }),
+      this.prisma.enrollment.count({
+        where: { course: { organizationId }, status: EnrollmentStatus.COMPLETED },
+      }),
+    ]);
+
+    return {
+      totalStudents,
+      verifiedStudents,
+      pendingKycCount,
+      pendingApprovalsCount,
+      coursesByStatus: {
+        draft: draftCourses,
+        published: publishedCourses,
+        archived: archivedCourses,
+      },
+      totalEnrollments,
+      completedEnrollments,
+      completionRatePct:
+        totalEnrollments > 0 ? Math.round((completedEnrollments / totalEnrollments) * 100) : 0,
+    };
+  }
+
+  async listOrgCourses(organizationId: string) {
+    return this.prisma.course.findMany({
+      where: { organizationId },
+      include: {
+        instructor: { select: { id: true, fullName: true } },
+        modules: {
+          orderBy: { sortOrder: 'asc' },
+          include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+        },
+        _count: { select: { enrollments: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async listStudents(organizationId: string) {
+    return this.prisma.user.findMany({
+      where: { organizationId, role: Role.STUDENT },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        verificationStatus: true,
+        emailVerifiedAt: true,
+        isActive: true,
+        createdAt: true,
+        _count: { select: { enrollments: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async getStudentDetail(organizationId: string, userId: string) {
+    const student = await this.prisma.user.findFirst({
+      where: { id: userId, organizationId, role: Role.STUDENT },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        verificationStatus: true,
+        emailVerifiedAt: true,
+        isActive: true,
+        createdAt: true,
+        enrollments: {
+          include: {
+            course: { select: { id: true, title: true, slug: true } },
+            certificate: { select: { verificationHash: true, issuedAt: true } },
+          },
+        },
+      },
+    });
+    if (!student) throw new NotFoundException('Student not found');
+    return student;
+  }
+
+  async listCertificates(organizationId: string) {
+    return this.prisma.certificate.findMany({
+      where: { enrollment: { course: { organizationId } } },
+      include: {
+        enrollment: {
+          include: {
+            user: { select: { id: true, fullName: true, email: true } },
+            course: { select: { id: true, title: true, slug: true } },
+          },
+        },
+      },
+      orderBy: { issuedAt: 'desc' },
     });
   }
 }

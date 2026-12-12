@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
@@ -7,8 +7,9 @@ import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard'
 import { AuthService } from './auth.service';
 
 class RegisterDto {
+  @IsOptional()
   @IsString()
-  organizationSlug!: string;
+  organizationSlug?: string;
 
   @IsOptional()
   @IsString()
@@ -30,8 +31,9 @@ class RegisterDto {
 }
 
 class LoginDto {
+  @IsOptional()
   @IsString()
-  organizationSlug!: string;
+  organizationSlug?: string;
 
   @IsEmail()
   email!: string;
@@ -43,6 +45,21 @@ class LoginDto {
 class RefreshDto {
   @IsString()
   refreshToken!: string;
+}
+
+class UpdateProfileDto {
+  @IsString()
+  @MinLength(2)
+  fullName!: string;
+}
+
+class ChangePasswordDto {
+  @IsString()
+  currentPassword!: string;
+
+  @IsString()
+  @MinLength(8)
+  newPassword!: string;
 }
 
 @ApiTags('Auth')
@@ -60,7 +77,7 @@ export class AuthController {
   @RateLimit(10, 60)
   @Post('login')
   login(@Body() dto: LoginDto) {
-    return this.authService.login(dto.organizationSlug, dto.email, dto.password);
+    return this.authService.login(dto.email, dto.password, dto.organizationSlug);
   }
 
   @RateLimit(20, 60)
@@ -74,6 +91,20 @@ export class AuthController {
   @Get('me')
   me(@Req() req: { user: AuthUser }) {
     return this.authService.getProfile(req.user.sub);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Patch('me')
+  updateMe(@Req() req: { user: AuthUser }, @Body() dto: UpdateProfileDto) {
+    return this.authService.updateProfile(req.user.sub, dto.fullName);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('change-password')
+  changePassword(@Req() req: { user: AuthUser }, @Body() dto: ChangePasswordDto) {
+    return this.authService.changePassword(req.user.sub, dto.currentPassword, dto.newPassword);
   }
 
   @ApiBearerAuth()

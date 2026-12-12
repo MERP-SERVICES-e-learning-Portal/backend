@@ -1,10 +1,19 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { StorageZone } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { S3StorageService } from '../../common/storage/s3-storage.service';
+import { CertificatePdfService } from './certificate-pdf.service';
 
 @Injectable()
 export class CertificatesService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(CertificatesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly s3: S3StorageService,
+    private readonly pdfService: CertificatePdfService,
+  ) {}
 
   async issueForEnrollment(enrollmentId: string) {
     const existing = await this.prisma.certificate.findUnique({ where: { enrollmentId } });
@@ -12,19 +21,47 @@ export class CertificatesService {
 
     const enrollment = await this.prisma.enrollment.findUnique({
       where: { id: enrollmentId },
-      include: { user: true, course: true },
+      include: {
+        user: true,
+        course: { include: { organization: true } },
+      },
     });
     if (!enrollment) throw new NotFoundException('Enrollment not found');
 
+    const issuedAt = new Date();
     const verificationHash = createHash('sha256')
-      .update(`${enrollment.id}:${enrollment.userId}:${enrollment.courseId}:${Date.now()}`)
+      .update(`${enrollment.id}:${enrollment.userId}:${enrollment.courseId}:${issuedAt.getTime()}`)
       .digest('hex');
+
+    const pdfS3Key = `certificates/${enrollment.course.organizationId}/${verificationHash}.pdf`;
+
+    try {
+      const pdfBuffer = await this.pdfService.renderCertificatePdf({
+        learnerName: enrollment.user.fullName,
+        courseTitle: enrollment.course.title,
+        organizationName: enrollment.course.organization.name,
+        verificationHash,
+        issuedAt,
+      });
+
+      await this.s3.uploadBuffer({
+        organizationId: enrollment.course.organizationId,
+        ownerUserId: enrollment.userId,
+        zone: StorageZone.CERTIFICATES,
+        objectKey: pdfS3Key,
+        buffer: pdfBuffer,
+        mimeType: 'application/pdf',
+      });
+    } catch (err) {
+      this.logger.warn(`S3 PDF upload skipped/failed for ${verificationHash}: ${String(err)}`);
+    }
 
     return this.prisma.certificate.create({
       data: {
         enrollmentId,
         verificationHash,
-        pdfS3Key: `certificates/${verificationHash}.pdf`,
+        pdfS3Key,
+        issuedAt,
       },
     });
   }
