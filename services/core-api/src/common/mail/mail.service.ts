@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EmailCategory, EmailStatus } from '@prisma/client';
-import nodemailer, { type Transporter } from 'nodemailer';
+import * as nodemailer from 'nodemailer';
+import type { Transporter } from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service';
 import { QUEUE_NAMES, RedisService } from '../redis/redis.service';
 import { renderCertificateTemplate, renderOtpTemplate } from './mail-templates';

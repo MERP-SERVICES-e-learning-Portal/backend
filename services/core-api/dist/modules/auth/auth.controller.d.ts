@@ -48,12 +48,12 @@ export declare class AuthController {
     me(req: {
         user: AuthUser;
     }): Promise<{
+        id: string;
+        createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        id: string;
-        createdAt: Date;
         organizationId: string;
         email: string;
         fullName: string;

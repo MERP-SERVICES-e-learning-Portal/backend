@@ -9,6 +9,7 @@ services:
     volumes:
       - ./services/core-api/src:/app/src
       - ./services/core-api/prisma:/app/prisma
+      - ./services/core-api/tsconfig.json:/app/tsconfig.json
     command: ["npm", "run", "start:dev"]
 
   workers:
@@ -19,6 +20,7 @@ services:
     volumes:
       - ./services/core-api/src:/app/src
       - ./services/core-api/prisma:/app/prisma
+      - ./services/core-api/tsconfig.json:/app/tsconfig.json
     command: ["npx", "ts-node", "src/worker.ts"]
 
   ai-service:

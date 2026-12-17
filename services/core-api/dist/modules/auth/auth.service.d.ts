@@ -33,12 +33,12 @@ export declare class AuthService {
         refreshToken: string;
     }>;
     getProfile(userId: string): Promise<{
+        id: string;
+        createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        id: string;
-        createdAt: Date;
         organizationId: string;
         email: string;
         fullName: string;

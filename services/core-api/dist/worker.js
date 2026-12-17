@@ -81,7 +81,8 @@ async function startWorkers() {
     const webhookWorker = new bullmq_1.Worker(redis_service_1.QUEUE_NAMES.WEBHOOKS, async (job) => {
         await webhooksService.deliverWebhookJob(job.data.deliveryId);
     }, { connection, concurrency: 10 });
-    for (const w of [mediaWorker, certWorker, mailWorker, automationWorker, webhookWorker]) {
+    const workers = [mediaWorker, certWorker, mailWorker, automationWorker, webhookWorker];
+    for (const w of workers) {
         w.on('failed', async (job, err) => {
             if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
                 await redisService.queues[redis_service_1.QUEUE_NAMES.DEAD_LETTER].add('dlq', {
@@ -93,6 +94,14 @@ async function startWorkers() {
             }
         });
     }
+    const shutdown = async (signal) => {
+        logger.log(`Received ${signal}; draining BullMQ workers...`);
+        await Promise.all(workers.map((w) => w.close()));
+        await app.close();
+        process.exit(0);
+    };
+    process.on('SIGTERM', () => void shutdown('SIGTERM'));
+    process.on('SIGINT', () => void shutdown('SIGINT'));
     logger.log('LMS Background Workers & Outbox Poller started');
 }
 startWorkers();

@@ -8,11 +8,14 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RedisService = exports.QUEUE_NAMES = void 0;
 const common_1 = require("@nestjs/common");
 const bullmq_1 = require("bullmq");
-const ioredis_1 = require("ioredis");
+const ioredis_1 = __importDefault(require("ioredis"));
 exports.QUEUE_NAMES = {
     AUTOMATION: 'lms-automation',
     MEDIA: 'lms-media-pipeline',

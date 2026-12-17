@@ -78,8 +78,8 @@ export declare class CoursesService {
         createdAt: Date;
         title: string;
         updatedAt: Date;
-        moduleId: string;
         sortOrder: number;
+        moduleId: string;
         durationSeconds: number;
         isPreview: boolean;
     }>;
@@ -100,8 +100,8 @@ export declare class CoursesService {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                moduleId: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
@@ -141,8 +141,8 @@ export declare class CoursesService {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                moduleId: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];

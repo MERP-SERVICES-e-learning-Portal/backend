@@ -5,6 +5,8 @@
   "private": true,
   "scripts": {
     "build": "nest build",
+    "typecheck": "tsc --noEmit",
+    "test": "npx tsc --incremental false --outDir dist && node --test dist/modules/platform-ops/platform-ops.spec.js",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "start:worker": "node dist/worker.js",

@@ -1,6 +1,6 @@
 # Multi-stage, multi-target Dockerfile for NestJS Core API & Workers
 FROM node:22-alpine AS base
-RUN apk add --no-cache postgresql-client
+RUN apk add --no-cache postgresql-client openssl
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -25,7 +25,7 @@ RUN npm run build && npm prune --omit=dev
 
 # --- Production Target (Hardened Non-Root) ---
 FROM node:22-alpine AS production
-RUN apk add --no-cache postgresql-client
+RUN apk add --no-cache postgresql-client openssl
 WORKDIR /app
 ENV NODE_ENV=production
 
