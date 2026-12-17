@@ -22,6 +22,7 @@ async function bootstrap() {
     .filter(Boolean);
 
   const app = await NestFactory.create(AppModule);
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
   app.enableShutdownHooks();
   app.use(compression());
   app.use(
