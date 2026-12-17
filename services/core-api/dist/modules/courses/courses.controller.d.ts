@@ -53,8 +53,8 @@ export declare class CoursesController {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                sortOrder: number;
                 moduleId: string;
+                sortOrder: number;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
@@ -114,8 +114,8 @@ export declare class CoursesController {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                sortOrder: number;
                 moduleId: string;
+                sortOrder: number;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
@@ -216,8 +216,8 @@ export declare class CoursesController {
         createdAt: Date;
         title: string;
         updatedAt: Date;
-        sortOrder: number;
         moduleId: string;
+        sortOrder: number;
         durationSeconds: number;
         isPreview: boolean;
     }>;

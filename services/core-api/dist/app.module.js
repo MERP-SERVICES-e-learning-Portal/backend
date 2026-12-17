@@ -36,15 +36,23 @@ const courses_service_1 = require("./modules/courses/courses.service");
 const enrollments_controller_1 = require("./modules/enrollments/enrollments.controller");
 const enrollments_service_1 = require("./modules/enrollments/enrollments.service");
 const events_controller_1 = require("./modules/events/events.controller");
+const forms_controller_1 = require("./modules/forms/forms.controller");
+const forms_service_1 = require("./modules/forms/forms.service");
+const public_forms_controller_1 = require("./modules/forms/public-forms.controller");
 const admin_controller_1 = require("./modules/governance/admin.controller");
 const governance_service_1 = require("./modules/governance/governance.service");
 const super_admin_controller_1 = require("./modules/governance/super-admin.controller");
 const health_controller_1 = require("./modules/health/health.controller");
+const document_parser_service_1 = require("./modules/marketing/document-parser.service");
+const marketing_controller_1 = require("./modules/marketing/marketing.controller");
+const marketing_service_1 = require("./modules/marketing/marketing.service");
 const api_keys_service_1 = require("./modules/platform-ops/api-keys.service");
 const platform_ops_controller_1 = require("./modules/platform-ops/platform-ops.controller");
 const platform_ops_service_1 = require("./modules/platform-ops/platform-ops.service");
 const presence_service_1 = require("./modules/platform-ops/presence.service");
 const webhooks_service_1 = require("./modules/platform-ops/webhooks.service");
+const storage_vault_controller_1 = require("./modules/storage-vault/storage-vault.controller");
+const storage_vault_service_1 = require("./modules/storage-vault/storage-vault.service");
 const student_controller_1 = require("./modules/student/student.controller");
 const verification_controller_1 = require("./modules/verification/verification.controller");
 const verification_service_1 = require("./modules/verification/verification.service");
@@ -70,6 +78,10 @@ exports.AppModule = AppModule = __decorate([
             super_admin_controller_1.SuperAdminController,
             student_controller_1.StudentController,
             platform_ops_controller_1.PlatformOpsController,
+            storage_vault_controller_1.StorageVaultController,
+            marketing_controller_1.MarketingController,
+            forms_controller_1.FormsController,
+            public_forms_controller_1.PublicFormsController,
         ],
         providers: [
             prisma_service_1.PrismaService,
@@ -94,6 +106,10 @@ exports.AppModule = AppModule = __decorate([
             webhooks_service_1.WebhooksService,
             api_keys_service_1.ApiKeysService,
             presence_service_1.PresenceService,
+            storage_vault_service_1.StorageVaultService,
+            document_parser_service_1.DocumentParserService,
+            marketing_service_1.MarketingService,
+            forms_service_1.FormsService,
             { provide: core_1.APP_GUARD, useClass: rate_limit_guard_1.RateLimitGuard },
             { provide: core_1.APP_INTERCEPTOR, useClass: idempotency_interceptor_1.IdempotencyInterceptor },
         ],
