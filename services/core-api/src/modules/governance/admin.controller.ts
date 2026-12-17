@@ -110,7 +110,7 @@ export class AdminController {
     return this.governanceService.getEngagementSummary(req.user.organizationId);
   }
 
-  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post('engagement/scan')
   async runEngagementScan() {
     const nudged = await this.automationService.runScheduledAutomations();
