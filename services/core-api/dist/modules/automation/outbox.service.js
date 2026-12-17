@@ -15,6 +15,7 @@ const common_1 = require("@nestjs/common");
 const client_1 = require("@prisma/client");
 const prisma_service_1 = require("../../common/prisma/prisma.service");
 const redis_service_1 = require("../../common/redis/redis.service");
+const webhooks_service_1 = require("../platform-ops/webhooks.service");
 const EVENT_QUEUE_MAP = {
     'media.uploaded': redis_service_1.QUEUE_NAMES.MEDIA,
     'course.completed': redis_service_1.QUEUE_NAMES.CERTIFICATES,
@@ -26,10 +27,12 @@ const EVENT_QUEUE_MAP = {
 let OutboxService = OutboxService_1 = class OutboxService {
     prisma;
     redis;
+    webhooks;
     logger = new common_1.Logger(OutboxService_1.name);
-    constructor(prisma, redis) {
+    constructor(prisma, redis, webhooks) {
         this.prisma = prisma;
         this.redis = redis;
+        this.webhooks = webhooks;
     }
     async dispatchPendingEvents(batchSize = 50) {
         return this.prisma.$transaction(async (tx) => {
@@ -54,6 +57,9 @@ let OutboxService = OutboxService_1 = class OutboxService {
                     });
                     if (typeof payloadObj.organizationId === 'string') {
                         await this.redis.client.publish(`lms:events:org:${payloadObj.organizationId}`, JSON.stringify({ type: event.eventType, payload: payloadObj, at: new Date().toISOString() }));
+                        this.webhooks
+                            .dispatchEvent(payloadObj.organizationId, event.eventType, payloadObj)
+                            .catch((err) => this.logger.warn(`Webhook fanout failed: ${String(err)}`));
                     }
                     dispatched += 1;
                 }
@@ -76,6 +82,7 @@ exports.OutboxService = OutboxService;
 exports.OutboxService = OutboxService = OutboxService_1 = __decorate([
     (0, common_1.Injectable)(),
     __metadata("design:paramtypes", [prisma_service_1.PrismaService,
-        redis_service_1.RedisService])
+        redis_service_1.RedisService,
+        webhooks_service_1.WebhooksService])
 ], OutboxService);
 //# sourceMappingURL=outbox.service.js.map

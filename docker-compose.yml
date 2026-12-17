@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
       POSTGRES_DB: ${POSTGRES_DB:-lms_core}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./services/core-api/prisma/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-change_me_redis_password}"]
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -39,9 +39,9 @@ services:
     restart: unless-stopped
     environment:
       MEILI_MASTER_KEY: ${MEILISEARCH_API_KEY:-change_me_meili_master_key}
-      MEILI_ENV: development
+      MEILI_ENV: ${MEILI_ENV:-development}
     ports:
-      - "7700:7700"
+      - "${MEILI_PORT:-7700}:7700"
     volumes:
       - meilidata:/meili_data
     healthcheck:
@@ -62,8 +62,8 @@ services:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-lms_s3_admin}
       RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-lms_s3_secret_change_me}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${S3_PORT:-9000}:9000"
+      - "${S3_CONSOLE_PORT:-9001}:9001"
     volumes:
       - s3data:/data
 
@@ -76,6 +76,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env.example
+      - path: .env
+        required: false
     environment:
       APP_ROLE: api
     ports:
@@ -100,6 +102,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env.example
+      - path: .env
+        required: false
     environment:
       APP_ROLE: worker
     command: ["node", "dist/worker.js"]
@@ -118,8 +122,10 @@ services:
     restart: unless-stopped
     env_file:
       - .env.example
+      - path: .env
+        required: false
     ports:
-      - "8000:8000"
+      - "${AI_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy

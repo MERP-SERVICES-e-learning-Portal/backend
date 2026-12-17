@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OutboxStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { QUEUE_NAMES, RedisService } from '../../common/redis/redis.service';
+import { WebhooksService } from '../platform-ops/webhooks.service';
 
 const EVENT_QUEUE_MAP: Record<string, string> = {
   'media.uploaded': QUEUE_NAMES.MEDIA,
@@ -26,6 +27,7 @@ export class OutboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly webhooks: WebhooksService,
   ) {}
 
   /**
@@ -61,6 +63,9 @@ export class OutboxService {
               `lms:events:org:${payloadObj.organizationId}`,
               JSON.stringify({ type: event.eventType, payload: payloadObj, at: new Date().toISOString() }),
             );
+            this.webhooks
+              .dispatchEvent(payloadObj.organizationId, event.eventType, payloadObj)
+              .catch((err) => this.logger.warn(`Webhook fanout failed: ${String(err)}`));
           }
 
           dispatched += 1;
