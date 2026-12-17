@@ -122,8 +122,10 @@ async function startWorkers() {
     { connection, concurrency: 10 },
   );
 
+  const workers = [mediaWorker, certWorker, mailWorker, automationWorker, webhookWorker];
+
   // Route permanently failed jobs to Dead-Letter Queue
-  for (const w of [mediaWorker, certWorker, mailWorker, automationWorker, webhookWorker]) {
+  for (const w of workers) {
     w.on('failed', async (job, err) => {
       if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
         await redisService.queues[QUEUE_NAMES.DEAD_LETTER].add('dlq', {
@@ -135,6 +137,15 @@ async function startWorkers() {
       }
     });
   }
+
+  const shutdown = async (signal: string) => {
+    logger.log(`Received ${signal}; draining BullMQ workers...`);
+    await Promise.all(workers.map((w) => w.close()));
+    await app.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
 
   logger.log('LMS Background Workers & Outbox Poller started');
 }

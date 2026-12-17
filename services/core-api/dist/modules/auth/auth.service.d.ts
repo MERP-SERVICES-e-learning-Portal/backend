@@ -34,12 +34,12 @@ export declare class AuthService {
     }>;
     getProfile(userId: string): Promise<{
         id: string;
-        organizationId: string;
         createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
+        organizationId: string;
         email: string;
         fullName: string;
         role: import(".prisma/client").$Enums.Role;
@@ -61,10 +61,10 @@ export declare class AuthService {
     listSessions(userId: string): Promise<{
         id: string;
         createdAt: Date;
-        expiresAt: Date;
         ipAddress: string | null;
         userAgent: string | null;
         lastActiveAt: Date;
+        expiresAt: Date;
     }[]>;
     revokeSession(userId: string, sessionId: string): Promise<{
         revoked: boolean;
