@@ -2,7 +2,7 @@ import { Role } from '@prisma/client';
 import { AuthUser } from '../../common/guards/auth.guard';
 import { AuthService } from './auth.service';
 declare class RegisterDto {
-    organizationSlug: string;
+    organizationSlug?: string;
     organizationName?: string;
     email: string;
     password: string;
@@ -10,9 +10,19 @@ declare class RegisterDto {
     role?: Role;
 }
 declare class LoginDto {
-    organizationSlug: string;
+    organizationSlug?: string;
     email: string;
     password: string;
+}
+declare class RefreshDto {
+    refreshToken: string;
+}
+declare class UpdateProfileDto {
+    fullName: string;
+}
+declare class ChangePasswordDto {
+    currentPassword: string;
+    newPassword: string;
 }
 export declare class AuthController {
     private readonly authService;
@@ -25,8 +35,43 @@ export declare class AuthController {
         accessToken: string;
         refreshToken: string;
     }>;
+    refresh(dto: RefreshDto): Promise<{
+        accessToken: string;
+        refreshToken: string;
+    }>;
+    me(req: {
+        user: AuthUser;
+    }): Promise<{
+        id: string;
+        createdAt: Date;
+        organization: {
+            name: string;
+            slug: string;
+        };
+        organizationId: string;
+        email: string;
+        fullName: string;
+        role: import(".prisma/client").$Enums.Role;
+        verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+    }>;
+    updateMe(req: {
+        user: AuthUser;
+    }, dto: UpdateProfileDto): Promise<{
+        id: string;
+        organizationId: string;
+        email: string;
+        fullName: string;
+        role: import(".prisma/client").$Enums.Role;
+    }>;
+    changePassword(req: {
+        user: AuthUser;
+    }, dto: ChangePasswordDto): Promise<{
+        changed: boolean;
+    }>;
     logout(req: {
         user: AuthUser;
+    }, body?: {
+        refreshToken?: string;
     }): Promise<{
         revoked: boolean;
     }>;

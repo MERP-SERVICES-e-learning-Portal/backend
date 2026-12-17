@@ -8,7 +8,7 @@ export declare class AuthService {
     private readonly redis;
     constructor(prisma: PrismaService, jwtService: JwtService, redis: RedisService);
     register(input: {
-        organizationSlug: string;
+        organizationSlug?: string;
         organizationName?: string;
         email: string;
         password: string;
@@ -18,11 +18,38 @@ export declare class AuthService {
         accessToken: string;
         refreshToken: string;
     }>;
-    login(organizationSlug: string, email: string, password: string): Promise<{
+    login(email: string, password: string, organizationSlug?: string): Promise<{
         accessToken: string;
         refreshToken: string;
     }>;
-    logout(jti: string): Promise<{
+    refresh(refreshToken: string): Promise<{
+        accessToken: string;
+        refreshToken: string;
+    }>;
+    getProfile(userId: string): Promise<{
+        id: string;
+        createdAt: Date;
+        organization: {
+            name: string;
+            slug: string;
+        };
+        organizationId: string;
+        email: string;
+        fullName: string;
+        role: import(".prisma/client").$Enums.Role;
+        verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+    }>;
+    updateProfile(userId: string, fullName: string): Promise<{
+        id: string;
+        organizationId: string;
+        email: string;
+        fullName: string;
+        role: import(".prisma/client").$Enums.Role;
+    }>;
+    changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{
+        changed: boolean;
+    }>;
+    logout(jti: string, refreshToken?: string): Promise<{
         revoked: boolean;
     }>;
     private issueTokens;

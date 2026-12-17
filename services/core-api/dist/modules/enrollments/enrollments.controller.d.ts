@@ -6,6 +6,98 @@ declare class HeartbeatDto {
 export declare class EnrollmentsController {
     private readonly enrollmentsService;
     constructor(enrollmentsService: EnrollmentsService);
+    listMine(req: {
+        user: AuthUser;
+    }): Promise<({
+        course: {
+            id: string;
+            title: string;
+            slug: string;
+            description: string;
+        };
+        certificate: {
+            verificationHash: string;
+            issuedAt: Date;
+        } | null;
+    } & {
+        id: string;
+        status: import(".prisma/client").$Enums.EnrollmentStatus;
+        userId: string;
+        courseId: string;
+        progressPct: number;
+        engagementTier: number;
+        engagementRisk: import(".prisma/client").$Enums.EngagementRisk;
+        enrolledAt: Date;
+        completedAt: Date | null;
+        lastActivityAt: Date;
+    })[]>;
+    getDetail(req: {
+        user: AuthUser;
+    }, enrollmentId: string): Promise<{
+        course: {
+            modules: {
+                isUnlocked: boolean;
+                unlocksInDays: number;
+                lessons: {
+                    id: string;
+                    createdAt: Date;
+                    title: string;
+                    updatedAt: Date;
+                    sortOrder: number;
+                    moduleId: string;
+                    durationSeconds: number;
+                    isPreview: boolean;
+                }[];
+                id: string;
+                createdAt: Date;
+                title: string;
+                updatedAt: Date;
+                courseId: string;
+                sortOrder: number;
+                unlockAfter: number;
+            }[];
+            version: number;
+            id: string;
+            category: string;
+            status: import(".prisma/client").$Enums.CourseStatus;
+            createdAt: Date;
+            organizationId: string;
+            instructorId: string;
+            title: string;
+            slug: string;
+            description: string;
+            passingScore: number;
+            priceCents: number;
+            currency: string;
+            updatedAt: Date;
+        };
+        lessonProgress: {
+            id: string;
+            enrollmentId: string;
+            updatedAt: Date;
+            completedAt: Date | null;
+            isCompleted: boolean;
+            lessonId: string;
+            watchedSeconds: number;
+        }[];
+        certificate: {
+            id: string;
+            enrollmentId: string;
+            verificationHash: string;
+            pdfS3Key: string;
+            issuedAt: Date;
+        } | null;
+        id: string;
+        status: import(".prisma/client").$Enums.EnrollmentStatus;
+        userId: string;
+        courseId: string;
+        progressPct: number;
+        engagementTier: number;
+        engagementRisk: import(".prisma/client").$Enums.EngagementRisk;
+        enrolledAt: Date;
+        completedAt: Date | null;
+        lastActivityAt: Date;
+    }>;
     enroll(req: {
         user: AuthUser;
     }, courseId: string): Promise<{
@@ -14,18 +106,22 @@ export declare class EnrollmentsController {
         userId: string;
         courseId: string;
         progressPct: number;
+        engagementTier: number;
+        engagementRisk: import(".prisma/client").$Enums.EngagementRisk;
         enrolledAt: Date;
         completedAt: Date | null;
         lastActivityAt: Date;
     }>;
-    heartbeat(enrollmentId: string, lessonId: string, dto: HeartbeatDto): Promise<{
+    heartbeat(req: {
+        user: AuthUser;
+    }, enrollmentId: string, lessonId: string, dto: HeartbeatDto): Promise<{
         progress: {
-            isCompleted: boolean;
             id: string;
-            lessonId: string;
-            updatedAt: Date;
             enrollmentId: string;
+            updatedAt: Date;
             completedAt: Date | null;
+            isCompleted: boolean;
+            lessonId: string;
             watchedSeconds: number;
         };
         progressPct: number;
