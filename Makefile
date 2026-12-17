@@ -1,4 +1,4 @@
-.PHONY: help dev-up dev-down dev-logs prod-up prod-down prod-build db-migrate db-seed db-push db-studio db-backup push
+.PHONY: help dev-up dev-down dev-clean dev-logs prod-up prod-down prod-build db-migrate db-seed db-push db-studio db-backup push
 
 COMPOSE_DEV  = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
@@ -10,8 +10,12 @@ help: ## Show available Docker, Database & Git commands
 dev-up: ## Start full local dev stack with hot reload (Postgres, Redis, Meilisearch, MinIO, APIs)
 	$(COMPOSE_DEV) up --build -d
 
-dev-down: ## Stop local dev stack
-	$(COMPOSE_DEV) down
+dev-down: ## Stop local dev stack and remove orphaned containers
+	$(COMPOSE_DEV) down --remove-orphans
+
+dev-clean: ## Full cleanup: stop dev stack, remove orphans, volumes, and network
+	$(COMPOSE_DEV) down -v --remove-orphans
+	docker network rm backend_default 2>/dev/null || true
 
 dev-logs: ## Tail logs from all dev containers
 	$(COMPOSE_DEV) logs -f
@@ -23,8 +27,8 @@ prod-build: ## Build hardened production Docker images
 prod-up: ## Start hardened production stack
 	$(COMPOSE_PROD) up -d --build
 
-prod-down: ## Stop production stack
-	$(COMPOSE_PROD) down
+prod-down: ## Stop production stack and remove orphaned containers
+	$(COMPOSE_PROD) down --remove-orphans
 
 # --- Database (PostgreSQL + Prisma + pgvector) ---
 db-push: ## Push Prisma schema directly to PostgreSQL (local dev)

@@ -5,6 +5,7 @@ import { AuditService } from './common/audit/audit.service';
 import { RolesGuard } from './common/guards/auth.guard';
 import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
+import { MailService } from './common/mail/mail.service';
 import { PrismaService } from './common/prisma/prisma.service';
 import { RedisService } from './common/redis/redis.service';
 import { S3StorageService } from './common/storage/s3-storage.service';
@@ -55,6 +56,7 @@ import { VerificationService } from './modules/verification/verification.service
   providers: [
     PrismaService,
     RedisService,
+    MailService,
     S3StorageService,
     AuditService,
     RolesGuard,

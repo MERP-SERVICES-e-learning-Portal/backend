@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { StorageZone } from '@prisma/client';
 import { createHash } from 'crypto';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
@@ -15,6 +16,7 @@ export class CertificatesService {
     private readonly s3: S3StorageService,
     private readonly pdfService: CertificatePdfService,
     private readonly redis: RedisService,
+    private readonly mail: MailService,
   ) {}
 
   async issueForEnrollment(enrollmentId: string) {
@@ -58,7 +60,7 @@ export class CertificatesService {
       this.logger.warn(`S3 PDF upload skipped/failed for ${verificationHash}: ${String(err)}`);
     }
 
-    return this.prisma.certificate.create({
+    const cert = await this.prisma.certificate.create({
       data: {
         enrollmentId,
         verificationHash,
@@ -66,6 +68,15 @@ export class CertificatesService {
         issuedAt,
       },
     });
+
+    await this.mail.sendCertificateEmail(
+      enrollment.user.email,
+      enrollment.user.fullName,
+      enrollment.course.title,
+      verificationHash,
+    );
+
+    return cert;
   }
 
   async verifyByHash(hash: string) {

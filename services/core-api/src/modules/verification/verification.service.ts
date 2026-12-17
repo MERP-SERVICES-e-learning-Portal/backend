@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { OutboxStatus, StorageZone, VerificationStatus } from '@prisma/client';
 import { createHash, randomInt } from 'crypto';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
@@ -11,6 +12,7 @@ export class VerificationService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly s3: S3StorageService,
+    private readonly mail: MailService,
   ) {}
 
   private hashOtp(otp: string): string {
@@ -34,6 +36,8 @@ export class VerificationService {
         status: OutboxStatus.PENDING,
       },
     });
+
+    await this.mail.sendOtpEmail(email, otp, 10);
 
     return { sent: true, expiresInSeconds: 600 };
   }

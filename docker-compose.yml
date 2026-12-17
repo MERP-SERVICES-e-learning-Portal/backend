@@ -79,7 +79,7 @@ services:
     environment:
       APP_ROLE: api
     ports:
-      - "3000:3000"
+      - "${API_PORT:-4000}:3000"
     depends_on:
       postgres:
         condition: service_healthy

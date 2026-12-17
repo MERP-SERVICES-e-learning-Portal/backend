@@ -27,3 +27,11 @@ services:
     volumes:
       - ./services/ai-service/app:/app/app
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: lms-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # Web UI (http://localhost:8025)

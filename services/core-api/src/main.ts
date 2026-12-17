@@ -16,7 +16,7 @@ async function bootstrap() {
     }
   }
 
-  const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:3000')
+  const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:4000')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
