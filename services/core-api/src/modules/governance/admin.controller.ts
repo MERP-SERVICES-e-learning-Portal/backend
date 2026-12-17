@@ -63,6 +63,16 @@ export class AdminController {
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('mail-logs')
+  listMailLogs(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listMailLogs(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+    );
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('verifications/pending')
   listPendingVerifications(@Req() req: { user: AuthUser }) {
     return this.governanceService.listPendingVerifications(req.user.organizationId);

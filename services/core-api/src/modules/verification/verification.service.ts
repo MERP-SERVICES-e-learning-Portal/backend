@@ -19,7 +19,7 @@ export class VerificationService {
     return createHash('sha256').update(otp).digest('hex');
   }
 
-  async requestEmailOtp(userId: string, email: string) {
+  async requestEmailOtp(organizationId: string, userId: string, email: string) {
     const otp = String(randomInt(100000, 999999));
     const otpKey = `otp:email:${userId}`;
     const attemptsKey = `otp:email:attempts:${userId}`;
@@ -32,12 +32,12 @@ export class VerificationService {
         aggregateType: 'User',
         aggregateId: userId,
         eventType: 'verification.email_otp_requested',
-        payload: { userId, email, expiresInSeconds: 600 },
+        payload: { userId, organizationId, email, expiresInSeconds: 600 },
         status: OutboxStatus.PENDING,
       },
     });
 
-    await this.mail.sendOtpEmail(email, otp, 10);
+    await this.mail.sendOtpEmail(email, otp, 10, organizationId, userId);
 
     return { sent: true, expiresInSeconds: 600 };
   }

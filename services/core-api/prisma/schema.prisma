@@ -98,6 +98,20 @@ enum OrderStatus {
   REFUNDED
 }
 
+enum EmailStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum EmailCategory {
+  OTP
+  CERTIFICATE
+  ENGAGEMENT_NUDGE
+  MILESTONE_ENCOURAGEMENT
+  GOVERNANCE_ALERT
+}
+
 model Organization {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -113,6 +127,7 @@ model Organization {
   storageObjects   StorageObject[]
   coupons          Coupon[]
   orders           Order[]
+  emailLogs        EmailDeliveryLog[]
 
   @@index([slug])
 }
@@ -139,6 +154,7 @@ model User {
   checkerApprovals   ApprovalRequest[]  @relation("ApprovalChecker")
   storageObjects     StorageObject[]
   orders             Order[]
+  emailLogs          EmailDeliveryLog[]
 
   @@unique([organizationId, email])
   @@index([email])
@@ -488,4 +504,27 @@ model Order {
 
   @@index([organizationId, status, createdAt])
   @@index([userId])
+}
+
+model EmailDeliveryLog {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  userId         String?       @db.Uuid
+  enrollmentId   String?       @db.Uuid
+  toEmail        String
+  category       EmailCategory
+  templateKey    String
+  subject        String
+  status         EmailStatus   @default(QUEUED)
+  providerMsgId  String?
+  errorMessage   String?
+  sentAt         DateTime?
+  createdAt      DateTime      @default(now())
+
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([userId, category, createdAt])
+  @@index([enrollmentId, templateKey, createdAt])
 }

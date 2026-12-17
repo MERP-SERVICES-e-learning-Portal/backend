@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Job, Worker } from 'bullmq';
 import { AppModule } from './app.module';
+import { MailService, type MailJobPayload } from './common/mail/mail.service';
 import { QUEUE_NAMES, RedisService } from './common/redis/redis.service';
 import { AutomationService } from './modules/automation/automation.service';
 import { OutboxService } from './modules/automation/outbox.service';
@@ -14,6 +15,7 @@ async function startWorkers() {
   const outboxService = app.get(OutboxService);
   const automationService = app.get(AutomationService);
   const certificatesService = app.get(CertificatesService);
+  const mailService = app.get(MailService);
   const redisService = app.get(RedisService);
 
   const connection = {
@@ -61,13 +63,31 @@ async function startWorkers() {
     { connection, concurrency: 5 },
   );
 
-  // 4. Automation & AI Orchestration Worker
+  // 4. Smart Mail Delivery Worker (SMTP / Mailpit / SES)
+  const mailWorker = new Worker(
+    QUEUE_NAMES.MAIL,
+    async (job: Job<MailJobPayload>) => {
+      await mailService.deliverQueuedEmail(job.data);
+    },
+    { connection, concurrency: 10 },
+  );
+
+  // 5. Automation & AI Orchestration Worker
   const automationWorker = new Worker(
     QUEUE_NAMES.AUTOMATION,
     async (job: Job<Record<string, unknown>>) => {
       logger.log(`Processing automation event=${job.name} job=${job.id}`);
       if (job.name === 'submission.ai_grade_requested' && typeof job.data.submissionId === 'string') {
         await automationService.gradeSubmissionWithAi(job.data.submissionId);
+      } else if (
+        job.name === 'enrollment.milestone_reached' &&
+        typeof job.data.enrollmentId === 'string' &&
+        typeof job.data.milestonePct === 'number'
+      ) {
+        await automationService.sendMilestoneEncouragement(
+          job.data.enrollmentId,
+          job.data.milestonePct,
+        );
       } else if (typeof job.data.courseId === 'string') {
         await automationService.evaluateCourseRules(job.data.courseId, job.name, job.data);
       }
@@ -76,7 +96,7 @@ async function startWorkers() {
   );
 
   // Route permanently failed jobs to Dead-Letter Queue
-  for (const w of [mediaWorker, certWorker, automationWorker]) {
+  for (const w of [mediaWorker, certWorker, mailWorker, automationWorker]) {
     w.on('failed', async (job, err) => {
       if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
         await redisService.queues[QUEUE_NAMES.DEAD_LETTER].add('dlq', {

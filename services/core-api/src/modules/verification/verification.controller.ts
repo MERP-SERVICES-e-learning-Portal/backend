@@ -45,7 +45,11 @@ export class VerificationController {
   @RateLimit(5, 60)
   @Post('email/request')
   requestEmailOtp(@Req() req: { user: AuthUser }) {
-    return this.verificationService.requestEmailOtp(req.user.sub, req.user.email);
+    return this.verificationService.requestEmailOtp(
+      req.user.organizationId,
+      req.user.sub,
+      req.user.email,
+    );
   }
 
   @RateLimit(10, 60)

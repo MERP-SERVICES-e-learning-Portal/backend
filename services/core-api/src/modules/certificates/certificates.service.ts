@@ -74,6 +74,9 @@ export class CertificatesService {
       enrollment.user.fullName,
       enrollment.course.title,
       verificationHash,
+      enrollment.course.organizationId,
+      enrollment.userId,
+      enrollmentId,
     );
 
     return cert;

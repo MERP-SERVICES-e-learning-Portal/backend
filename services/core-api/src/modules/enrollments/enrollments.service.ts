@@ -204,6 +204,24 @@ export class EnrollmentsService {
             status: OutboxStatus.PENDING,
           },
         });
+      } else {
+        for (const milestone of [50, 75]) {
+          if (enrollment.progressPct < milestone && progressPct >= milestone) {
+            await tx.outboxEvent.create({
+              data: {
+                aggregateType: 'Enrollment',
+                aggregateId: enrollmentId,
+                eventType: 'enrollment.milestone_reached',
+                payload: {
+                  enrollmentId,
+                  organizationId: enrollment.course.organizationId,
+                  milestonePct: milestone,
+                },
+                status: OutboxStatus.PENDING,
+              },
+            });
+          }
+        }
       }
 
       return { progress, progressPct, isCourseCompleted };

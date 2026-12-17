@@ -1,5 +1,10 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { EnrollmentStatus, MediaStatus, Prisma, SubmissionStatus } from '@prisma/client';
+import { EmailCategory, EnrollmentStatus, MediaStatus, Prisma, SubmissionStatus } from '@prisma/client';
+import { MailService } from '../../common/mail/mail.service';
+import {
+  renderEngagementNudgeTemplate,
+  renderMilestoneTemplate,
+} from '../../common/mail/mail-templates';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 
@@ -10,6 +15,7 @@ export class AutomationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly mail: MailService,
   ) {}
 
   async publishOrgEvent(
@@ -234,23 +240,117 @@ export class AutomationService {
     this.logger.log(`MediaAsset ready: ${mediaAssetId} -> ${baseKey}/master.m3u8`);
   }
 
-  /** Scheduled Cron job: detects 7-day inactive learners and evaluates inactivity rules. */
+  /**
+   * Smart Engagement Engine: detects learners inactive for >= 3 days, respects a 72-hour
+   * per-enrollment email cooldown, locates their exact next uncompleted lesson, and queues
+   * a personalized encouragement email via BullMQ.
+   */
   async runScheduledAutomations(): Promise<number> {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const cooldownCutoff = new Date(Date.now() - 72 * 60 * 60 * 1000);
+
     const inactive = await this.prisma.enrollment.findMany({
       where: {
         status: EnrollmentStatus.IN_PROGRESS,
-        lastActivityAt: { lt: sevenDaysAgo },
+        lastActivityAt: { lt: threeDaysAgo },
+        user: { isActive: true },
+      },
+      include: {
+        user: { select: { id: true, email: true, fullName: true } },
+        course: {
+          include: {
+            modules: {
+              orderBy: { sortOrder: 'asc' },
+              include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+            },
+          },
+        },
+        lessonProgress: { where: { isCompleted: true }, select: { lessonId: true } },
       },
       take: 50,
     });
 
+    let nudged = 0;
     for (const enr of inactive) {
-      await this.evaluateCourseRules(enr.courseId, 'enrollment.inactive_7d', {
+      const recentNudge = await this.prisma.emailDeliveryLog.findFirst({
+        where: {
+          enrollmentId: enr.id,
+          category: EmailCategory.ENGAGEMENT_NUDGE,
+          createdAt: { gte: cooldownCutoff },
+        },
+      });
+      if (recentNudge) continue;
+
+      const completedSet = new Set(enr.lessonProgress.map((lp) => lp.lessonId));
+      const allLessons = enr.course.modules.flatMap((m) => m.lessons);
+      const nextLesson = allLessons.find((l) => !completedSet.has(l.id)) || allLessons[0];
+      if (!nextLesson) continue;
+
+      const daysInactive = Math.max(
+        3,
+        Math.floor((Date.now() - enr.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24)),
+      );
+
+      const tpl = renderEngagementNudgeTemplate({
+        learnerName: enr.user.fullName,
+        courseTitle: enr.course.title,
+        progressPct: enr.progressPct,
+        nextLessonTitle: nextLesson.title,
+        daysInactive,
+      });
+
+      await this.mail.enqueueEmail({
+        organizationId: enr.course.organizationId,
+        userId: enr.userId,
+        enrollmentId: enr.id,
+        toEmail: enr.user.email,
+        category: EmailCategory.ENGAGEMENT_NUDGE,
+        templateKey: 'engagement.nudge',
+        ...tpl,
+      });
+
+      await this.evaluateCourseRules(enr.courseId, 'enrollment.inactive_3d', {
         enrollmentId: enr.id,
         userId: enr.userId,
+        daysInactive,
       });
+      nudged += 1;
     }
-    return inactive.length;
+
+    return nudged;
+  }
+
+  /** Sends a personalized milestone encouragement email (50% / 75%) once per enrollment milestone. */
+  async sendMilestoneEncouragement(enrollmentId: string, milestonePct: number): Promise<void> {
+    const templateKey = `milestone.${milestonePct}`;
+    const alreadySent = await this.prisma.emailDeliveryLog.findFirst({
+      where: { enrollmentId, templateKey },
+    });
+    if (alreadySent) return;
+
+    const enr = await this.prisma.enrollment.findUnique({
+      where: { id: enrollmentId },
+      include: {
+        user: { select: { id: true, email: true, fullName: true } },
+        course: { select: { organizationId: true, title: true } },
+      },
+    });
+    if (!enr) return;
+
+    const tpl = renderMilestoneTemplate({
+      learnerName: enr.user.fullName,
+      courseTitle: enr.course.title,
+      milestonePct,
+    });
+
+    await this.mail.enqueueEmail({
+      organizationId: enr.course.organizationId,
+      userId: enr.userId,
+      enrollmentId: enr.id,
+      toEmail: enr.user.email,
+      category: EmailCategory.MILESTONE_ENCOURAGEMENT,
+      templateKey,
+      ...tpl,
+    });
   }
 }

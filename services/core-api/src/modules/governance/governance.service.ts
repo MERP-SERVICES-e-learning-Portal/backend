@@ -401,4 +401,19 @@ export class GovernanceService {
     ]);
     return buildPaginatedResult(items, total, page, limit);
   }
+
+  async listMailLogs(organizationId: string, page = 1, limit = 20) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.EmailDeliveryLogWhereInput = { organizationId };
+    const [items, total] = await Promise.all([
+      this.prisma.emailDeliveryLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.emailDeliveryLog.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
 }
