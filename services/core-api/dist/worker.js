@@ -9,6 +9,7 @@ const redis_service_1 = require("./common/redis/redis.service");
 const automation_service_1 = require("./modules/automation/automation.service");
 const outbox_service_1 = require("./modules/automation/outbox.service");
 const certificates_service_1 = require("./modules/certificates/certificates.service");
+const marketing_service_1 = require("./modules/marketing/marketing.service");
 const platform_ops_service_1 = require("./modules/platform-ops/platform-ops.service");
 const webhooks_service_1 = require("./modules/platform-ops/webhooks.service");
 const logger = new common_1.Logger('LMSWorker');
@@ -21,6 +22,7 @@ async function startWorkers() {
     const redisService = app.get(redis_service_1.RedisService);
     const platformOpsService = app.get(platform_ops_service_1.PlatformOpsService);
     const webhooksService = app.get(webhooks_service_1.WebhooksService);
+    const marketingService = app.get(marketing_service_1.MarketingService);
     const connection = {
         host: process.env.REDIS_HOST || 'localhost',
         port: Number(process.env.REDIS_PORT || 6379),
@@ -34,6 +36,9 @@ async function startWorkers() {
     setInterval(() => {
         automationService.runScheduledAutomations().catch((err) => {
             logger.error(`Scheduled automation error: ${String(err)}`);
+        });
+        marketingService.dispatchDueScheduledCampaigns().catch((err) => {
+            logger.error(`Scheduled campaign dispatch error: ${String(err)}`);
         });
     }, 60000);
     setInterval(() => {
@@ -73,6 +78,11 @@ async function startWorkers() {
             typeof job.data.enrollmentId === 'string' &&
             typeof job.data.milestonePct === 'number') {
             await automationService.sendMilestoneEncouragement(job.data.enrollmentId, job.data.milestonePct);
+        }
+        else if (job.name === 'marketing.campaign_dispatch' &&
+            typeof job.data.organizationId === 'string' &&
+            typeof job.data.campaignId === 'string') {
+            await marketingService.executeCampaignDispatch(job.data.organizationId, job.data.campaignId);
         }
         else if (typeof job.data.courseId === 'string') {
             await automationService.evaluateCourseRules(job.data.courseId, job.name, job.data);

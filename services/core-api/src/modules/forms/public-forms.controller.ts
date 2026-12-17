@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { IsEmail, IsObject, IsString } from 'class-validator';
+import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { FormsService } from './forms.service';
 
 class SubmitPublicFormDto {
@@ -15,6 +16,7 @@ class SubmitPublicFormDto {
 }
 
 @ApiTags('Public Event & Onboarding Forms')
+@UseGuards(RateLimitGuard)
 @Controller('forms/public')
 export class PublicFormsController {
   constructor(private readonly forms: FormsService) {}
@@ -24,6 +26,7 @@ export class PublicFormsController {
     return this.forms.getPublicForm(slug);
   }
 
+  @RateLimit(10, 60)
   @Post(':slug/submit')
   submitPublicForm(@Param('slug') slug: string, @Body() dto: SubmitPublicFormDto) {
     return this.forms.submitPublicForm(slug, dto);

@@ -3,8 +3,18 @@ import { CampaignStatus, DocumentIngestionStatus, EmailCategory, EnrollmentStatu
 import { buildPaginatedResult } from '../../common/dto/pagination.dto';
 import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { QUEUE_NAMES, RedisService } from '../../common/redis/redis.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
 import { DocumentParserService } from './document-parser.service';
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
 
 @Injectable()
 export class MarketingService {
@@ -13,6 +23,7 @@ export class MarketingService {
     private readonly s3: S3StorageService,
     private readonly parser: DocumentParserService,
     private readonly mail: MailService,
+    private readonly redis: RedisService,
   ) {}
 
   async ingestStorageDocument(organizationId: string, storageObjectId: string) {
@@ -84,9 +95,14 @@ export class MarketingService {
       bodyText?: string;
       audienceType: 'ALL_STUDENTS' | 'AT_RISK_LEARNERS' | 'COURSE_ENROLLED' | 'INGESTED_DOCUMENT';
       audienceConfigJson?: Record<string, unknown>;
+      scheduledAt?: string;
     },
   ) {
     const textFallback = dto.bodyText?.trim() || dto.bodyHtml.replace(/<[^>]+>/g, ' ').trim();
+    const scheduledDate = dto.scheduledAt ? new Date(dto.scheduledAt) : null;
+    if (scheduledDate && Number.isNaN(scheduledDate.getTime())) {
+      throw new BadRequestException('Invalid scheduledAt timestamp');
+    }
     return this.prisma.emailCampaign.create({
       data: {
         organizationId,
@@ -97,6 +113,8 @@ export class MarketingService {
         bodyText: textFallback,
         audienceType: dto.audienceType,
         audienceConfigJson: (dto.audienceConfigJson ?? {}) as never,
+        status: scheduledDate ? CampaignStatus.SCHEDULED : CampaignStatus.DRAFT,
+        scheduledAt: scheduledDate,
       },
     });
   }
@@ -125,39 +143,63 @@ export class MarketingService {
       throw new BadRequestException('Campaign is already sending');
     }
 
+    const updated = await this.prisma.emailCampaign.update({
+      where: { id: campaign.id },
+      data: { status: CampaignStatus.SENDING },
+    });
+
+    await this.redis.queues[QUEUE_NAMES.AUTOMATION].add(
+      'marketing.campaign_dispatch',
+      { organizationId, campaignId: campaign.id },
+      { jobId: `campaign-${campaign.id}-${Date.now()}` },
+    );
+
+    return updated;
+  }
+
+  async executeCampaignDispatch(organizationId: string, campaignId: string) {
+    const campaign = await this.prisma.emailCampaign.findFirst({
+      where: { id: campaignId, organizationId },
+    });
+    if (!campaign) return null;
+
     const recipients = await this.resolveAudience(
       organizationId,
       campaign.audienceType,
       (campaign.audienceConfigJson as Record<string, unknown>) || {},
     );
     if (recipients.length === 0) {
-      throw new BadRequestException('No matching recipients found for selected audience');
+      return this.prisma.emailCampaign.update({
+        where: { id: campaign.id },
+        data: { status: CampaignStatus.FAILED, totalRecipients: 0, sentAt: new Date() },
+      });
     }
-
-    await this.prisma.emailCampaign.update({
-      where: { id: campaign.id },
-      data: { status: CampaignStatus.SENDING, totalRecipients: recipients.length },
-    });
 
     let sentCount = 0;
     let failedCount = 0;
-    for (const r of recipients) {
-      try {
-        const personalizedHtml = campaign.bodyHtml.replaceAll('{{name}}', r.name || 'Learner');
-        const personalizedText = campaign.bodyText.replaceAll('{{name}}', r.name || 'Learner');
-        await this.mail.enqueueEmail({
-          organizationId,
-          userId: r.userId,
-          toEmail: r.email,
-          category: EmailCategory.MARKETING_CAMPAIGN,
-          templateKey: `campaign.${campaign.id.slice(0, 8)}`,
-          subject: campaign.subject,
-          html: personalizedHtml,
-          text: personalizedText,
-        });
-        sentCount += 1;
-      } catch {
-        failedCount += 1;
+    const CHUNK = 25;
+    for (let i = 0; i < recipients.length; i += CHUNK) {
+      const slice = recipients.slice(i, i + CHUNK);
+      const results = await Promise.allSettled(
+        slice.map((r) => {
+          const safeName = escapeHtml(r.name || 'Learner');
+          const personalizedHtml = campaign.bodyHtml.replaceAll('{{name}}', safeName);
+          const personalizedText = campaign.bodyText.replaceAll('{{name}}', r.name || 'Learner');
+          return this.mail.enqueueEmail({
+            organizationId,
+            userId: r.userId,
+            toEmail: r.email,
+            category: EmailCategory.MARKETING_CAMPAIGN,
+            templateKey: `campaign.${campaign.id.slice(0, 8)}`,
+            subject: campaign.subject,
+            html: personalizedHtml,
+            text: personalizedText,
+          });
+        }),
+      );
+      for (const res of results) {
+        if (res.status === 'fulfilled') sentCount += 1;
+        else failedCount += 1;
       }
     }
 
@@ -165,11 +207,23 @@ export class MarketingService {
       where: { id: campaign.id },
       data: {
         status: failedCount === recipients.length ? CampaignStatus.FAILED : CampaignStatus.SENT,
+        totalRecipients: recipients.length,
         sentCount,
         failedCount,
         sentAt: new Date(),
       },
     });
+  }
+
+  async dispatchDueScheduledCampaigns(): Promise<number> {
+    const due = await this.prisma.emailCampaign.findMany({
+      where: { status: CampaignStatus.SCHEDULED, scheduledAt: { lte: new Date() } },
+      take: 20,
+    });
+    for (const c of due) {
+      await this.sendCampaign(c.organizationId, c.id).catch(() => undefined);
+    }
+    return due.length;
   }
 
   private async resolveAudience(

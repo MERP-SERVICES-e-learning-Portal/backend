@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EmailCategory, FormSubmissionStatus, FormType, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { buildPaginatedResult } from '../../common/dto/pagination.dto';
@@ -12,6 +12,15 @@ export interface FormFieldDef {
   required?: boolean;
   options?: string[];
   placeholder?: string;
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }
 
 @Injectable()
@@ -161,22 +170,35 @@ export class FormsService {
     dto: { submitterName: string; submitterEmail: string; answers: Record<string, unknown> },
   ) {
     const form = await this.getPublicForm(slug);
-    if (form.capacity && form._count.submissions >= form.capacity) {
-      throw new BadRequestException('This event registration form has reached full capacity');
-    }
-
+    const normalizedEmail = dto.submitterEmail.trim().toLowerCase();
     const fields = Array.isArray(form.fieldsJson) ? (form.fieldsJson as unknown as FormFieldDef[]) : [];
     this.validateAnswers(fields, dto.answers);
 
-    const submission = await this.prisma.formSubmission.create({
-      data: {
-        formId: form.id,
-        submitterName: dto.submitterName.trim(),
-        submitterEmail: dto.submitterEmail.trim().toLowerCase(),
-        answersJson: dto.answers as Prisma.InputJsonValue,
-      },
+    const submission = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.formSubmission.findFirst({
+        where: { formId: form.id, submitterEmail: normalizedEmail },
+      });
+      if (existing) {
+        throw new ConflictException('A registration with this email has already been submitted');
+      }
+      if (form.capacity) {
+        const count = await tx.formSubmission.count({ where: { formId: form.id } });
+        if (count >= form.capacity) {
+          throw new BadRequestException('This event registration form has reached full capacity');
+        }
+      }
+      return tx.formSubmission.create({
+        data: {
+          formId: form.id,
+          submitterName: dto.submitterName.trim(),
+          submitterEmail: normalizedEmail,
+          answersJson: dto.answers as Prisma.InputJsonValue,
+        },
+      });
     });
 
+    const safeName = escapeHtml(submission.submitterName);
+    const safeTitle = escapeHtml(form.title);
     await this.mail
       .enqueueEmail({
         organizationId: form.organizationId,
@@ -184,7 +206,7 @@ export class FormsService {
         category: EmailCategory.EVENT_CONFIRMATION,
         templateKey: `form.confirmation.${form.slug}`,
         subject: `Registration confirmed: ${form.title}`,
-        html: `<p>Hi ${submission.submitterName},</p><p>Your submission for <strong>${form.title}</strong> has been received.</p>`,
+        html: `<p>Hi ${safeName},</p><p>Your submission for <strong>${safeTitle}</strong> has been received.</p>`,
         text: `Hi ${submission.submitterName}, your submission for ${form.title} has been received.`,
       })
       .catch(() => undefined);
