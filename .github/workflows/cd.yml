@@ -11,7 +11,6 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_PREFIX: ${{ github.repository_owner }}
 
 jobs:
   publish-images:
@@ -29,6 +28,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Normalize lowercase image prefix
+        id: prep
+        run: echo "prefix=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
       - name: Build & Push Core API
         uses: docker/build-push-action@v6
         with:
@@ -37,8 +40,8 @@ jobs:
           target: production
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/lms-core-api:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/lms-core-api:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ steps.prep.outputs.prefix }}/lms-core-api:latest
+            ${{ env.REGISTRY }}/${{ steps.prep.outputs.prefix }}/lms-core-api:${{ github.sha }}
 
       - name: Build & Push AI Service
         uses: docker/build-push-action@v6
@@ -48,5 +51,5 @@ jobs:
           target: production
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/lms-ai-service:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/lms-ai-service:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ steps.prep.outputs.prefix }}/lms-ai-service:latest
+            ${{ env.REGISTRY }}/${{ steps.prep.outputs.prefix }}/lms-ai-service:${{ github.sha }}
