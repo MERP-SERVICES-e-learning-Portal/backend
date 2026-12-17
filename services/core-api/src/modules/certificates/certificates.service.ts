@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { StorageZone } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
 import { CertificatePdfService } from './certificate-pdf.service';
 
@@ -13,6 +14,7 @@ export class CertificatesService {
     private readonly prisma: PrismaService,
     private readonly s3: S3StorageService,
     private readonly pdfService: CertificatePdfService,
+    private readonly redis: RedisService,
   ) {}
 
   async issueForEnrollment(enrollmentId: string) {
@@ -67,24 +69,26 @@ export class CertificatesService {
   }
 
   async verifyByHash(hash: string) {
-    const cert = await this.prisma.certificate.findUnique({
-      where: { verificationHash: hash },
-      include: {
-        enrollment: {
-          include: {
-            user: { select: { fullName: true, email: true } },
-            course: { select: { title: true, slug: true } },
+    return this.redis.getOrSetJson(`cache:cert:verify:${hash}`, 300, async () => {
+      const cert = await this.prisma.certificate.findUnique({
+        where: { verificationHash: hash },
+        include: {
+          enrollment: {
+            include: {
+              user: { select: { fullName: true, email: true } },
+              course: { select: { title: true, slug: true } },
+            },
           },
         },
-      },
+      });
+      if (!cert) throw new NotFoundException('Certificate not found or invalid hash');
+      return {
+        valid: true,
+        verificationHash: cert.verificationHash,
+        issuedAt: cert.issuedAt,
+        learner: cert.enrollment.user.fullName,
+        course: cert.enrollment.course.title,
+      };
     });
-    if (!cert) throw new NotFoundException('Certificate not found or invalid hash');
-    return {
-      valid: true,
-      verificationHash: cert.verificationHash,
-      issuedAt: cert.issuedAt,
-      learner: cert.enrollment.user.fullName,
-      course: cert.enrollment.course.title,
-    };
   }
 }

@@ -7,6 +7,7 @@ export class AssessmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async createAssessment(
+    organizationId: string,
     lessonId: string,
     dto: {
       title: string;
@@ -21,6 +22,11 @@ export class AssessmentsService {
       }>;
     },
   ) {
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { course: { organizationId } } },
+    });
+    if (!lesson) throw new NotFoundException('Lesson not found');
+
     return this.prisma.assessment.create({
       data: {
         lessonId,
@@ -57,14 +63,18 @@ export class AssessmentsService {
     return assessment;
   }
 
-  async listSubmissions(assessmentId: string) {
+  async listSubmissions(organizationId: string, assessmentId: string) {
     return this.prisma.submission.findMany({
-      where: { assessmentId },
+      where: {
+        assessmentId,
+        assessment: { lesson: { module: { course: { organizationId } } } },
+      },
       include: {
         grade: true,
         enrollment: { include: { user: { select: { id: true, fullName: true, email: true } } } },
       },
       orderBy: { submittedAt: 'desc' },
+      take: 100,
     });
   }
 
@@ -79,11 +89,73 @@ export class AssessmentsService {
     });
   }
 
+  /** Calls Python AI Service to auto-generate a quiz from lesson title/transcript and saves it. */
+  async aiGenerateQuizForLesson(
+    organizationId: string,
+    lessonId: string,
+    numQuestions = 5,
+  ) {
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { course: { organizationId } } },
+      include: {
+        mediaAssets: {
+          include: { chunks: { take: 10, orderBy: { startSeconds: 'asc' } } },
+        },
+      },
+    });
+    if (!lesson) throw new NotFoundException('Lesson not found');
+
+    const transcriptText =
+      lesson.mediaAssets
+        .flatMap((m) => m.chunks)
+        .map((c) => c.content)
+        .join(' ') || `Lesson: ${lesson.title}. Generate comprehensive mastery questions.`;
+
+    const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const res = await fetch(`${aiUrl}/ai/generate/assessment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lesson_title: lesson.title,
+        transcript_text: transcriptText.length >= 20 ? transcriptText : `${transcriptText} Mastery assessment.`,
+        num_questions: numQuestions,
+      }),
+    });
+
+    if (!res.ok) {
+      throw new Error(`AI quiz generation failed with HTTP ${res.status}`);
+    }
+
+    const generated = (await res.json()) as Array<{
+      prompt: string;
+      options: string[];
+      correct_answer: string;
+    }>;
+
+    return this.createAssessment(organizationId, lessonId, {
+      title: `${lesson.title} — AI Mastery Quiz`,
+      type: AssessmentType.QUIZ,
+      passingScore: 70,
+      questions: generated.map((q) => ({
+        prompt: q.prompt,
+        optionsJson: q.options,
+        correctAnswer: q.correct_answer,
+        points: 10,
+      })),
+    });
+  }
+
   async submitAssessment(
+    userId: string,
     enrollmentId: string,
     assessmentId: string,
     answers: Record<string, string>,
   ) {
+    const enrollment = await this.prisma.enrollment.findFirst({
+      where: { id: enrollmentId, userId },
+    });
+    if (!enrollment) throw new NotFoundException('Enrollment not found');
+
     const assessment = await this.prisma.assessment.findUnique({
       where: { id: assessmentId },
       include: { questions: true },

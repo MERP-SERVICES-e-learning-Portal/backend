@@ -72,6 +72,40 @@ export class RedisService implements OnModuleDestroy {
     return exists === '1';
   }
 
+  /** Read-through JSON cache in Redis with TTL. */
+  async getOrSetJson<T>(
+    key: string,
+    ttlSeconds: number,
+    fetcher: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      const cached = await this.client.get(key);
+      if (cached) return JSON.parse(cached) as T;
+    } catch {
+      // Fallback to source if Redis cache read fails
+    }
+
+    const fresh = await fetcher();
+    try {
+      await this.client.set(key, JSON.stringify(fresh), 'EX', ttlSeconds);
+    } catch {
+      // Non-fatal cache write error
+    }
+    return fresh;
+  }
+
+  /** Non-blocking SCAN-based cache invalidation by prefix. */
+  async invalidatePrefix(prefix: string): Promise<void> {
+    let cursor = '0';
+    do {
+      const [nextCursor, keys] = await this.client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 100);
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await this.client.del(...keys);
+      }
+    } while (cursor !== '0');
+  }
+
   async onModuleDestroy(): Promise<void> {
     await Promise.all(Object.values(this.queues).map((q) => q.close()));
     await this.client.quit();

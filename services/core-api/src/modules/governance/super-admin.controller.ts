@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { IsIn, IsOptional, IsString } from 'class-validator';
+import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { GovernanceService } from './governance.service';
 
@@ -43,7 +44,7 @@ export class SuperAdminController {
   }
 
   @Get('audit-logs')
-  listAuditLogs(@Req() req: { user: AuthUser }) {
-    return this.governanceService.listAuditLogs(req.user.organizationId);
+  listAuditLogs(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listAuditLogs(req.user.organizationId, query.page, query.limit);
   }
 }

@@ -19,6 +19,8 @@ import { OutboxService } from './modules/automation/outbox.service';
 import { CertificatePdfService } from './modules/certificates/certificate-pdf.service';
 import { CertificatesController } from './modules/certificates/certificates.controller';
 import { CertificatesService } from './modules/certificates/certificates.service';
+import { CommerceController } from './modules/commerce/commerce.controller';
+import { CommerceService } from './modules/commerce/commerce.service';
 import { CoursesController } from './modules/courses/courses.controller';
 import { CoursesService } from './modules/courses/courses.service';
 import { EnrollmentsController } from './modules/enrollments/enrollments.controller';
@@ -41,6 +43,7 @@ import { VerificationService } from './modules/verification/verification.service
     EnrollmentsController,
     AssessmentsController,
     CertificatesController,
+    CommerceController,
     AutomationController,
     AnalyticsController,
     EventsController,
@@ -62,6 +65,7 @@ import { VerificationService } from './modules/verification/verification.service
     AssessmentsService,
     CertificatePdfService,
     CertificatesService,
+    CommerceService,
     AutomationService,
     OutboxService,
     VerificationService,

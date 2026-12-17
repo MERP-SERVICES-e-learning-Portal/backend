@@ -16,7 +16,9 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { AuditService } from '../../common/audit/audit.service';
+import { buildPaginatedResult } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
 
 @Injectable()
@@ -25,6 +27,7 @@ export class GovernanceService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly s3: S3StorageService,
+    private readonly redis: RedisService,
   ) {}
 
   /** Maker (Admin) submits an action for Super Admin vetting before it reaches students. */
@@ -215,93 +218,138 @@ export class GovernanceService {
     );
   }
 
-  async listAuditLogs(organizationId: string) {
-    return this.prisma.auditLog.findMany({
-      where: { organizationId },
-      include: { actor: { select: { id: true, fullName: true, email: true, role: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+  async listAuditLogs(organizationId: string, page = 1, limit = 50) {
+    const skip = (page - 1) * limit;
+    const [items, total] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where: { organizationId },
+        include: { actor: { select: { id: true, fullName: true, email: true, role: true } } },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.auditLog.count({ where: { organizationId } }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
   }
 
   async getAdminDashboard(organizationId: string) {
-    const [
-      totalStudents,
-      verifiedStudents,
-      pendingKycCount,
-      pendingApprovalsCount,
-      draftCourses,
-      publishedCourses,
-      archivedCourses,
-      totalEnrollments,
-      completedEnrollments,
-    ] = await Promise.all([
-      this.prisma.user.count({ where: { organizationId, role: Role.STUDENT } }),
-      this.prisma.user.count({
-        where: { organizationId, role: Role.STUDENT, verificationStatus: VerificationStatus.VERIFIED },
-      }),
-      this.prisma.userVerification.count({
-        where: { status: VerificationStatus.PENDING_REVIEW, user: { organizationId } },
-      }),
-      this.prisma.approvalRequest.count({
-        where: { organizationId, status: ApprovalStatus.PENDING },
-      }),
-      this.prisma.course.count({ where: { organizationId, status: CourseStatus.DRAFT } }),
-      this.prisma.course.count({ where: { organizationId, status: CourseStatus.PUBLISHED } }),
-      this.prisma.course.count({ where: { organizationId, status: CourseStatus.ARCHIVED } }),
-      this.prisma.enrollment.count({ where: { course: { organizationId } } }),
-      this.prisma.enrollment.count({
-        where: { course: { organizationId }, status: EnrollmentStatus.COMPLETED },
-      }),
-    ]);
+    return this.redis.getOrSetJson(`cache:dashboard:${organizationId}`, 15, async () => {
+      const [
+        totalStudents,
+        verifiedStudents,
+        pendingKycCount,
+        pendingApprovalsCount,
+        draftCourses,
+        publishedCourses,
+        archivedCourses,
+        totalEnrollments,
+        completedEnrollments,
+      ] = await Promise.all([
+        this.prisma.user.count({ where: { organizationId, role: Role.STUDENT } }),
+        this.prisma.user.count({
+          where: { organizationId, role: Role.STUDENT, verificationStatus: VerificationStatus.VERIFIED },
+        }),
+        this.prisma.userVerification.count({
+          where: { status: VerificationStatus.PENDING_REVIEW, user: { organizationId } },
+        }),
+        this.prisma.approvalRequest.count({
+          where: { organizationId, status: ApprovalStatus.PENDING },
+        }),
+        this.prisma.course.count({ where: { organizationId, status: CourseStatus.DRAFT } }),
+        this.prisma.course.count({ where: { organizationId, status: CourseStatus.PUBLISHED } }),
+        this.prisma.course.count({ where: { organizationId, status: CourseStatus.ARCHIVED } }),
+        this.prisma.enrollment.count({ where: { course: { organizationId } } }),
+        this.prisma.enrollment.count({
+          where: { course: { organizationId }, status: EnrollmentStatus.COMPLETED },
+        }),
+      ]);
 
-    return {
-      totalStudents,
-      verifiedStudents,
-      pendingKycCount,
-      pendingApprovalsCount,
-      coursesByStatus: {
-        draft: draftCourses,
-        published: publishedCourses,
-        archived: archivedCourses,
-      },
-      totalEnrollments,
-      completedEnrollments,
-      completionRatePct:
-        totalEnrollments > 0 ? Math.round((completedEnrollments / totalEnrollments) * 100) : 0,
-    };
-  }
-
-  async listOrgCourses(organizationId: string) {
-    return this.prisma.course.findMany({
-      where: { organizationId },
-      include: {
-        instructor: { select: { id: true, fullName: true } },
-        modules: {
-          orderBy: { sortOrder: 'asc' },
-          include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+      return {
+        totalStudents,
+        verifiedStudents,
+        pendingKycCount,
+        pendingApprovalsCount,
+        coursesByStatus: {
+          draft: draftCourses,
+          published: publishedCourses,
+          archived: archivedCourses,
         },
-        _count: { select: { enrollments: true } },
-      },
-      orderBy: { createdAt: 'desc' },
+        totalEnrollments,
+        completedEnrollments,
+        completionRatePct:
+          totalEnrollments > 0 ? Math.round((completedEnrollments / totalEnrollments) * 100) : 0,
+      };
     });
   }
 
-  async listStudents(organizationId: string) {
-    return this.prisma.user.findMany({
-      where: { organizationId, role: Role.STUDENT },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        verificationStatus: true,
-        emailVerifiedAt: true,
-        isActive: true,
-        createdAt: true,
-        _count: { select: { enrollments: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+  async listOrgCourses(organizationId: string, page = 1, limit = 20, q?: string) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.CourseWhereInput = {
+      organizationId,
+      ...(q?.trim()
+        ? {
+            OR: [
+              { title: { contains: q.trim(), mode: 'insensitive' } },
+              { description: { contains: q.trim(), mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.course.findMany({
+        where,
+        include: {
+          instructor: { select: { id: true, fullName: true } },
+          modules: {
+            orderBy: { sortOrder: 'asc' },
+            include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+          },
+          _count: { select: { enrollments: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.course.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
+
+  async listStudents(organizationId: string, page = 1, limit = 20, q?: string) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.UserWhereInput = {
+      organizationId,
+      role: Role.STUDENT,
+      ...(q?.trim()
+        ? {
+            OR: [
+              { fullName: { contains: q.trim(), mode: 'insensitive' } },
+              { email: { contains: q.trim(), mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          verificationStatus: true,
+          emailVerifiedAt: true,
+          isActive: true,
+          createdAt: true,
+          _count: { select: { enrollments: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
   }
 
   async getStudentDetail(organizationId: string, userId: string) {
@@ -327,18 +375,26 @@ export class GovernanceService {
     return student;
   }
 
-  async listCertificates(organizationId: string) {
-    return this.prisma.certificate.findMany({
-      where: { enrollment: { course: { organizationId } } },
-      include: {
-        enrollment: {
-          include: {
-            user: { select: { id: true, fullName: true, email: true } },
-            course: { select: { id: true, title: true, slug: true } },
+  async listCertificates(organizationId: string, page = 1, limit = 20) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.CertificateWhereInput = { enrollment: { course: { organizationId } } };
+    const [items, total] = await Promise.all([
+      this.prisma.certificate.findMany({
+        where,
+        include: {
+          enrollment: {
+            include: {
+              user: { select: { id: true, fullName: true, email: true } },
+              course: { select: { id: true, title: true, slug: true } },
+            },
           },
         },
-      },
-      orderBy: { issuedAt: 'desc' },
-    });
+        orderBy: { issuedAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.certificate.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
   }
 }

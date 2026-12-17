@@ -29,7 +29,7 @@ export class EnrollmentsController {
 
   @Post('courses/:courseId')
   enroll(@Req() req: { user: AuthUser }, @Param('courseId') courseId: string) {
-    return this.enrollmentsService.enroll(req.user.sub, courseId);
+    return this.enrollmentsService.enroll(req.user.organizationId, req.user.sub, courseId);
   }
 
   @Post(':enrollmentId/lessons/:lessonId/heartbeat')

@@ -91,6 +91,13 @@ enum ScanStatus {
   QUARANTINED
 }
 
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
 model Organization {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -104,6 +111,8 @@ model Organization {
   auditLogs        AuditLog[]
   approvalRequests ApprovalRequest[]
   storageObjects   StorageObject[]
+  coupons          Coupon[]
+  orders           Order[]
 
   @@index([slug])
 }
@@ -129,6 +138,7 @@ model User {
   makerApprovals     ApprovalRequest[]  @relation("ApprovalMaker")
   checkerApprovals   ApprovalRequest[]  @relation("ApprovalChecker")
   storageObjects     StorageObject[]
+  orders             Order[]
 
   @@unique([organizationId, email])
   @@index([email])
@@ -145,15 +155,19 @@ model Course {
   description    String
   status         CourseStatus @default(DRAFT)
   passingScore   Int          @default(70)
+  priceCents     Int          @default(0)
+  currency       String       @default("USD")
+  category       String       @default("Engineering")
   version        Int          @default(1)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  instructor     User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
-  modules        Module[]
-  enrollments    Enrollment[]
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  instructor      User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  modules         Module[]
+  enrollments     Enrollment[]
   automationRules AutomationRule[]
+  orders          Order[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -434,4 +448,44 @@ model StorageObject {
 
   @@index([organizationId, zone])
   @@index([ownerUserId])
+}
+
+model Coupon {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  code           String
+  discountPct    Int          // 1..100
+  maxUses        Int          @default(100)
+  usedCount      Int          @default(0)
+  isActive       Boolean      @default(true)
+  expiresAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orders         Order[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+}
+
+model Order {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  userId         String       @db.Uuid
+  courseId       String       @db.Uuid
+  couponId       String?      @db.Uuid
+  amountCents    Int
+  currency       String       @default("USD")
+  status         OrderStatus  @default(PENDING)
+  providerRef    String?      @unique
+  paidAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course         Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  coupon         Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
+  @@index([userId])
 }

@@ -1,12 +1,28 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { EnrollmentStatus, OutboxStatus } from '@prisma/client';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { CourseStatus, EnrollmentStatus, OrderStatus, OutboxStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 @Injectable()
 export class EnrollmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async enroll(userId: string, courseId: string) {
+  async enroll(organizationId: string, userId: string, courseId: string) {
+    const course = await this.prisma.course.findFirst({
+      where: { id: courseId, organizationId, status: CourseStatus.PUBLISHED },
+    });
+    if (!course) {
+      throw new NotFoundException('Published course not found in this organization');
+    }
+
+    if (course.priceCents > 0) {
+      const paidOrder = await this.prisma.order.findFirst({
+        where: { organizationId, userId, courseId, status: OrderStatus.PAID },
+      });
+      if (!paidOrder) {
+        throw new ForbiddenException('Payment required before enrolling in this paid course');
+      }
+    }
+
     return this.prisma.enrollment.upsert({
       where: { userId_courseId: { userId, courseId } },
       update: {},

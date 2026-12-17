@@ -24,9 +24,13 @@ export class AutomationService {
   }
 
   async createRule(
+    organizationId: string,
     courseId: string,
     dto: { trigger: string; actionType: string; configJson: Prisma.InputJsonValue },
   ) {
+    const course = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
+    if (!course) throw new NotFoundException('Course not found');
+
     return this.prisma.automationRule.create({
       data: {
         courseId,
@@ -37,15 +41,17 @@ export class AutomationService {
     });
   }
 
-  async listCourseRules(courseId: string) {
+  async listCourseRules(organizationId: string, courseId: string) {
     return this.prisma.automationRule.findMany({
-      where: { courseId },
+      where: { courseId, course: { organizationId } },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async toggleRule(ruleId: string, isActive: boolean) {
-    const rule = await this.prisma.automationRule.findUnique({ where: { id: ruleId } });
+  async toggleRule(organizationId: string, ruleId: string, isActive: boolean) {
+    const rule = await this.prisma.automationRule.findFirst({
+      where: { id: ruleId, course: { organizationId } },
+    });
     if (!rule) throw new NotFoundException('Automation rule not found');
     return this.prisma.automationRule.update({
       where: { id: ruleId },

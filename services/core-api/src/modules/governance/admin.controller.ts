@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { GovernanceActionType, Role } from '@prisma/client';
 import { IsOptional, IsString } from 'class-validator';
+import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { GovernanceService } from './governance.service';
 
@@ -25,14 +26,24 @@ export class AdminController {
   }
 
   @Get('courses')
-  listOrgCourses(@Req() req: { user: AuthUser }) {
-    return this.governanceService.listOrgCourses(req.user.organizationId);
+  listOrgCourses(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listOrgCourses(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+      query.q,
+    );
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('students')
-  listStudents(@Req() req: { user: AuthUser }) {
-    return this.governanceService.listStudents(req.user.organizationId);
+  listStudents(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listStudents(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+      query.q,
+    );
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
@@ -43,8 +54,12 @@ export class AdminController {
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('certificates')
-  listCertificates(@Req() req: { user: AuthUser }) {
-    return this.governanceService.listCertificates(req.user.organizationId);
+  listCertificates(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listCertificates(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+    );
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
@@ -79,6 +94,22 @@ export class AdminController {
       organizationId: req.user.organizationId,
       makerId: req.user.sub,
       actionType: GovernanceActionType.PUBLISH_COURSE,
+      targetResourceId: courseId,
+      payloadJson: { courseId },
+      reason: dto.reason,
+    });
+  }
+
+  @Post('courses/:courseId/request-archive')
+  requestArchiveCourse(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.governanceService.createApprovalRequest({
+      organizationId: req.user.organizationId,
+      makerId: req.user.sub,
+      actionType: GovernanceActionType.ARCHIVE_COURSE,
       targetResourceId: courseId,
       payloadJson: { courseId },
       reason: dto.reason,
