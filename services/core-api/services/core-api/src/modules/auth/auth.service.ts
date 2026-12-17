@@ -203,8 +203,20 @@ export class AuthService {
     return { changed: true };
   }
 
-  async logout(jti: string): Promise<{ revoked: boolean }> {
+  async logout(jti: string, refreshToken?: string): Promise<{ revoked: boolean }> {
     await this.redis.revokeToken(jti, 900);
+    if (refreshToken) {
+      try {
+        const payload = await this.jwtService.verifyAsync<{ jti?: string }>(refreshToken, {
+          secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
+        });
+        if (payload.jti) {
+          await this.redis.revokeToken(payload.jti, 7 * 24 * 3600);
+        }
+      } catch {
+        // ignore expired/invalid refresh token on logout
+      }
+    }
     return { revoked: true };
   }
 

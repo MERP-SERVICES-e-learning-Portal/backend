@@ -139,7 +139,12 @@ export class EnrollmentsService {
             aggregateType: 'Enrollment',
             aggregateId: enrollmentId,
             eventType: 'course.completed',
-            payload: { enrollmentId, userId: enrollment.userId, courseId: enrollment.courseId },
+            payload: {
+              enrollmentId,
+              organizationId: enrollment.course.organizationId,
+              userId: enrollment.userId,
+              courseId: enrollment.courseId,
+            },
             status: OutboxStatus.PENDING,
           },
         });

@@ -1,0 +1,29 @@
+# Development override: hot-reload mounts + development Dockerfile targets
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  core-api:
+    build:
+      target: development
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./services/core-api/src:/app/src
+      - ./services/core-api/prisma:/app/prisma
+    command: ["npm", "run", "start:dev"]
+
+  workers:
+    build:
+      target: development
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./services/core-api/src:/app/src
+      - ./services/core-api/prisma:/app/prisma
+    command: ["npx", "ts-node", "src/worker.ts"]
+
+  ai-service:
+    build:
+      target: development
+    volumes:
+      - ./services/ai-service/app:/app/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

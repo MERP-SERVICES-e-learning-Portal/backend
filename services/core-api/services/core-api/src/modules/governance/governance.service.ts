@@ -124,6 +124,9 @@ export class GovernanceService {
         await this.executeApprovedAction(tx, request.actionType, request.targetResourceId, input.checkerId);
       }
 
+      await this.redis.invalidatePrefix(`cache:dashboard:${input.organizationId}`);
+      await this.redis.invalidatePrefix(`cache:courses:pub:${input.organizationId}`);
+
       await tx.outboxEvent.create({
         data: {
           aggregateType: 'ApprovalRequest',

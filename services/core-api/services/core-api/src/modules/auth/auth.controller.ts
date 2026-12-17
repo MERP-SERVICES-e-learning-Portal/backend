@@ -110,7 +110,7 @@ export class AuthController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @Post('logout')
-  logout(@Req() req: { user: AuthUser }) {
-    return this.authService.logout(req.user.jti);
+  logout(@Req() req: { user: AuthUser }, @Body() body?: { refreshToken?: string }) {
+    return this.authService.logout(req.user.jti, body?.refreshToken);
   }
 }

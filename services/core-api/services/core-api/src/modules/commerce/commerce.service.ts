@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CourseStatus, EnrollmentStatus, OrderStatus, OutboxStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
@@ -34,6 +34,13 @@ export class CommerceService {
       where: { id: courseId, organizationId, status: CourseStatus.PUBLISHED },
     });
     if (!course) throw new NotFoundException('Published course not found');
+
+    const alreadyEnrolled = await this.prisma.enrollment.findUnique({
+      where: { userId_courseId: { userId, courseId } },
+    });
+    if (alreadyEnrolled) {
+      throw new ConflictException('Already enrolled in this course');
+    }
 
     let couponId: string | null = null;
     let finalAmount = course.priceCents;

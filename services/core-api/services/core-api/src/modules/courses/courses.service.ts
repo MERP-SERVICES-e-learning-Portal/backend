@@ -77,7 +77,7 @@ export class CoursesService {
       return this.prisma.course.findUniqueOrThrow({ where: { id: courseId } });
     }
 
-    return this.prisma.course.update({
+    const saved = await this.prisma.course.update({
       where: { id: courseId },
       data: {
         title: dto.title,
@@ -89,6 +89,9 @@ export class CoursesService {
         version: { increment: 1 },
       },
     });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+    await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+    return saved;
   }
 
   async addModule(
