@@ -18,9 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: services/core-api/package-lock.json
-      - run: npm ci
+      - run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - name: Validate Prisma Schema
         env:
           DATABASE_URL: postgresql://lms_admin:ci@localhost:5432/lms_core?schema=public

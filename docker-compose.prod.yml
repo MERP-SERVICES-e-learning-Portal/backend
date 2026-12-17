@@ -23,6 +23,12 @@ services:
     restart: always
     security_opt:
       - no-new-privileges:true
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.lms-api.rule=Host(`${API_DOMAIN:-api.lms.example.com}`)"
+      - "traefik.http.routers.lms-api.entrypoints=websecure"
+      - "traefik.http.routers.lms-api.tls.certresolver=letsencrypt"
+      - "traefik.http.services.lms-api.loadbalancer.server.port=3000"
     deploy:
       resources:
         limits:
