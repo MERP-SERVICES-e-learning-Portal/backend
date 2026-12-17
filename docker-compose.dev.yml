@@ -10,7 +10,6 @@ services:
       - ./services/core-api/src:/app/src
       - ./services/core-api/prisma:/app/prisma
       - ./services/core-api/tsconfig.json:/app/tsconfig.json
-      - ./services/core-api/tsconfig.build.json:/app/tsconfig.build.json
     command: ["npm", "run", "start:dev"]
 
   workers:
@@ -22,7 +21,6 @@ services:
       - ./services/core-api/src:/app/src
       - ./services/core-api/prisma:/app/prisma
       - ./services/core-api/tsconfig.json:/app/tsconfig.json
-      - ./services/core-api/tsconfig.build.json:/app/tsconfig.build.json
     command: ["npx", "ts-node", "src/worker.ts"]
 
   ai-service:

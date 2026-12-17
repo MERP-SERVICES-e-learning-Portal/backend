@@ -48,13 +48,13 @@ export declare class AuthController {
     me(req: {
         user: AuthUser;
     }): Promise<{
+        id: string;
+        organizationId: string;
+        createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        id: string;
-        createdAt: Date;
-        organizationId: string;
         email: string;
         fullName: string;
         role: import(".prisma/client").$Enums.Role;
@@ -79,10 +79,10 @@ export declare class AuthController {
     }): Promise<{
         id: string;
         createdAt: Date;
+        expiresAt: Date;
         ipAddress: string | null;
         userAgent: string | null;
         lastActiveAt: Date;
-        expiresAt: Date;
     }[]>;
     revokeSession(req: {
         user: AuthUser;

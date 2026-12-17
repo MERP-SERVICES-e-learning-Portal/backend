@@ -17,11 +17,11 @@ export declare class CoursesService {
         category?: string;
     }): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -29,7 +29,7 @@ export declare class CoursesService {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     updateCourse(organizationId: string, courseId: string, dto: {
         title?: string;
@@ -41,11 +41,11 @@ export declare class CoursesService {
         version?: number;
     }): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -53,7 +53,7 @@ export declare class CoursesService {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     addModule(organizationId: string, courseId: string, dto: {
         title: string;
@@ -62,10 +62,10 @@ export declare class CoursesService {
     }): Promise<{
         id: string;
         createdAt: Date;
-        courseId: string;
-        title: string;
         updatedAt: Date;
+        title: string;
         sortOrder: number;
+        courseId: string;
         unlockAfter: number;
     }>;
     addLesson(organizationId: string, moduleId: string, dto: {
@@ -76,17 +76,17 @@ export declare class CoursesService {
     }): Promise<{
         id: string;
         createdAt: Date;
-        title: string;
         updatedAt: Date;
-        moduleId: string;
+        title: string;
         sortOrder: number;
+        moduleId: string;
         durationSeconds: number;
         isPreview: boolean;
     }>;
     registerMediaAsset(organizationId: string, lessonId: string, s3RawKey: string): Promise<{
         id: string;
-        createdAt: Date;
         status: import(".prisma/client").$Enums.MediaStatus;
+        createdAt: Date;
         updatedAt: Date;
         lessonId: string;
         s3RawKey: string;
@@ -98,29 +98,29 @@ export declare class CoursesService {
             lessons: {
                 id: string;
                 createdAt: Date;
-                title: string;
                 updatedAt: Date;
-                moduleId: string;
+                title: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
         } & {
             id: string;
             createdAt: Date;
-            courseId: string;
-            title: string;
             updatedAt: Date;
+            title: string;
             sortOrder: number;
+            courseId: string;
             unlockAfter: number;
         })[];
     } & {
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -128,7 +128,7 @@ export declare class CoursesService {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>>;
     getCourseById(organizationId: string, courseId: string): Promise<{
         instructor: {
@@ -139,29 +139,29 @@ export declare class CoursesService {
             lessons: {
                 id: string;
                 createdAt: Date;
-                title: string;
                 updatedAt: Date;
-                moduleId: string;
+                title: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
         } & {
             id: string;
             createdAt: Date;
-            courseId: string;
-            title: string;
             updatedAt: Date;
+            title: string;
             sortOrder: number;
+            courseId: string;
             unlockAfter: number;
         })[];
     } & {
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -169,15 +169,15 @@ export declare class CoursesService {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     updateCourseStatus(organizationId: string, courseId: string, status: CourseStatus): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -185,15 +185,15 @@ export declare class CoursesService {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     searchCourses(organizationId: string, query: string): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -201,7 +201,7 @@ export declare class CoursesService {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }[]>;
     createPresignedUpload(organizationId: string, ownerUserId: string, lessonId: string, filename: string, contentType: string): Promise<{
         s3RawKey: string;

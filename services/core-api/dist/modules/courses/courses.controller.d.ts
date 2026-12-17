@@ -51,29 +51,29 @@ export declare class CoursesController {
             lessons: {
                 id: string;
                 createdAt: Date;
-                title: string;
                 updatedAt: Date;
-                moduleId: string;
+                title: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
         } & {
             id: string;
             createdAt: Date;
-            courseId: string;
-            title: string;
             updatedAt: Date;
+            title: string;
             sortOrder: number;
+            courseId: string;
             unlockAfter: number;
         })[];
     } & {
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -81,17 +81,17 @@ export declare class CoursesController {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>>;
     search(req: {
         user: AuthUser;
     }, q?: string): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -99,7 +99,7 @@ export declare class CoursesController {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }[]>;
     getById(req: {
         user: AuthUser;
@@ -112,29 +112,29 @@ export declare class CoursesController {
             lessons: {
                 id: string;
                 createdAt: Date;
-                title: string;
                 updatedAt: Date;
-                moduleId: string;
+                title: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
         } & {
             id: string;
             createdAt: Date;
-            courseId: string;
-            title: string;
             updatedAt: Date;
+            title: string;
             sortOrder: number;
+            courseId: string;
             unlockAfter: number;
         })[];
     } & {
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -142,17 +142,17 @@ export declare class CoursesController {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     createCourse(req: {
         user: AuthUser;
     }, dto: CreateCourseDto): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -160,17 +160,17 @@ export declare class CoursesController {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     updateCourse(req: {
         user: AuthUser;
     }, courseId: string, dto: UpdateCourseDto): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -178,17 +178,17 @@ export declare class CoursesController {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     updateStatus(req: {
         user: AuthUser;
     }, courseId: string, dto: UpdateCourseStatusDto): Promise<{
         id: string;
-        createdAt: Date;
         organizationId: string;
-        version: number;
         category: string;
         status: import(".prisma/client").$Enums.CourseStatus;
+        createdAt: Date;
+        updatedAt: Date;
         instructorId: string;
         title: string;
         slug: string;
@@ -196,17 +196,17 @@ export declare class CoursesController {
         passingScore: number;
         priceCents: number;
         currency: string;
-        updatedAt: Date;
+        version: number;
     }>;
     addModule(req: {
         user: AuthUser;
     }, courseId: string, dto: CreateModuleDto): Promise<{
         id: string;
         createdAt: Date;
-        courseId: string;
-        title: string;
         updatedAt: Date;
+        title: string;
         sortOrder: number;
+        courseId: string;
         unlockAfter: number;
     }>;
     addLesson(req: {
@@ -214,10 +214,10 @@ export declare class CoursesController {
     }, moduleId: string, dto: CreateLessonDto): Promise<{
         id: string;
         createdAt: Date;
-        title: string;
         updatedAt: Date;
-        moduleId: string;
+        title: string;
         sortOrder: number;
+        moduleId: string;
         durationSeconds: number;
         isPreview: boolean;
     }>;
@@ -234,8 +234,8 @@ export declare class CoursesController {
         user: AuthUser;
     }, lessonId: string, dto: RegisterMediaDto): Promise<{
         id: string;
-        createdAt: Date;
         status: import(".prisma/client").$Enums.MediaStatus;
+        createdAt: Date;
         updatedAt: Date;
         lessonId: string;
         s3RawKey: string;
