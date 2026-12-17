@@ -27,15 +27,23 @@ import { CoursesService } from './modules/courses/courses.service';
 import { EnrollmentsController } from './modules/enrollments/enrollments.controller';
 import { EnrollmentsService } from './modules/enrollments/enrollments.service';
 import { EventsController } from './modules/events/events.controller';
+import { FormsController } from './modules/forms/forms.controller';
+import { FormsService } from './modules/forms/forms.service';
+import { PublicFormsController } from './modules/forms/public-forms.controller';
 import { AdminController } from './modules/governance/admin.controller';
 import { GovernanceService } from './modules/governance/governance.service';
 import { SuperAdminController } from './modules/governance/super-admin.controller';
 import { HealthController } from './modules/health/health.controller';
+import { DocumentParserService } from './modules/marketing/document-parser.service';
+import { MarketingController } from './modules/marketing/marketing.controller';
+import { MarketingService } from './modules/marketing/marketing.service';
 import { ApiKeysService } from './modules/platform-ops/api-keys.service';
 import { PlatformOpsController } from './modules/platform-ops/platform-ops.controller';
 import { PlatformOpsService } from './modules/platform-ops/platform-ops.service';
 import { PresenceService } from './modules/platform-ops/presence.service';
 import { WebhooksService } from './modules/platform-ops/webhooks.service';
+import { StorageVaultController } from './modules/storage-vault/storage-vault.controller';
+import { StorageVaultService } from './modules/storage-vault/storage-vault.service';
 import { StudentController } from './modules/student/student.controller';
 import { VerificationController } from './modules/verification/verification.controller';
 import { VerificationService } from './modules/verification/verification.service';
@@ -58,6 +66,10 @@ import { VerificationService } from './modules/verification/verification.service
     SuperAdminController,
     StudentController,
     PlatformOpsController,
+    StorageVaultController,
+    MarketingController,
+    FormsController,
+    PublicFormsController,
   ],
   providers: [
     PrismaService,
@@ -82,6 +94,10 @@ import { VerificationService } from './modules/verification/verification.service
     WebhooksService,
     ApiKeysService,
     PresenceService,
+    StorageVaultService,
+    DocumentParserService,
+    MarketingService,
+    FormsService,
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
   ],

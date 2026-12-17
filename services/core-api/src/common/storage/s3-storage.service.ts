@@ -10,6 +10,7 @@ const ZONE_PREFIX: Record<StorageZone, string> = {
   [StorageZone.RAW_MEDIA]: 'raw-media',
   [StorageZone.HLS_PROTECTED]: 'hls-protected',
   [StorageZone.CERTIFICATES]: 'certificates',
+  [StorageZone.DOCUMENTS]: 'documents',
 };
 
 @Injectable()
@@ -108,6 +109,13 @@ export class S3StorageService implements OnModuleInit {
 
   async deleteRawObject(objectKey: string): Promise<void> {
     await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: objectKey }));
+  }
+
+  async getObjectBuffer(objectKey: string): Promise<Buffer> {
+    const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: objectKey }));
+    if (!res.Body) throw new Error(`Empty S3 body for ${objectKey}`);
+    const bytes = await res.Body.transformToByteArray();
+    return Buffer.from(bytes);
   }
 
   async isHealthy(): Promise<boolean> {

@@ -13,7 +13,10 @@ DECLARE
     'StorageObject',
     'Coupon',
     'WebhookEndpoint',
-    'ApiKey'
+    'ApiKey',
+    'EmailCampaign',
+    'DocumentIngestionJob',
+    'RegistrationForm'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP
