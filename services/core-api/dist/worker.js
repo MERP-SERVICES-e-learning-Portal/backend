@@ -9,6 +9,8 @@ const redis_service_1 = require("./common/redis/redis.service");
 const automation_service_1 = require("./modules/automation/automation.service");
 const outbox_service_1 = require("./modules/automation/outbox.service");
 const certificates_service_1 = require("./modules/certificates/certificates.service");
+const platform_ops_service_1 = require("./modules/platform-ops/platform-ops.service");
+const webhooks_service_1 = require("./modules/platform-ops/webhooks.service");
 const logger = new common_1.Logger('LMSWorker');
 async function startWorkers() {
     const app = await core_1.NestFactory.createApplicationContext(app_module_1.AppModule);
@@ -17,6 +19,8 @@ async function startWorkers() {
     const certificatesService = app.get(certificates_service_1.CertificatesService);
     const mailService = app.get(mail_service_1.MailService);
     const redisService = app.get(redis_service_1.RedisService);
+    const platformOpsService = app.get(platform_ops_service_1.PlatformOpsService);
+    const webhooksService = app.get(webhooks_service_1.WebhooksService);
     const connection = {
         host: process.env.REDIS_HOST || 'localhost',
         port: Number(process.env.REDIS_PORT || 6379),
@@ -32,6 +36,18 @@ async function startWorkers() {
             logger.error(`Scheduled automation error: ${String(err)}`);
         });
     }, 60000);
+    setInterval(() => {
+        platformOpsService
+            .getSystemTelemetry()
+            .then((t) => {
+            const last = t.lastBackupAt ? new Date(t.lastBackupAt).getTime() : 0;
+            if (Date.now() - last >= 20 * 3600_000) {
+                return platformOpsService.runDatabaseBackup('SCHEDULED');
+            }
+            return undefined;
+        })
+            .catch((err) => logger.warn(`Scheduled backup check skipped: ${String(err)}`));
+    }, 6 * 3600_000);
     const mediaWorker = new bullmq_1.Worker(redis_service_1.QUEUE_NAMES.MEDIA, async (job) => {
         if (job.data.mediaAssetId) {
             logger.log(`Processing media upload=${job.data.mediaAssetId}`);
@@ -62,7 +78,10 @@ async function startWorkers() {
             await automationService.evaluateCourseRules(job.data.courseId, job.name, job.data);
         }
     }, { connection, concurrency: 10 });
-    for (const w of [mediaWorker, certWorker, mailWorker, automationWorker]) {
+    const webhookWorker = new bullmq_1.Worker(redis_service_1.QUEUE_NAMES.WEBHOOKS, async (job) => {
+        await webhooksService.deliverWebhookJob(job.data.deliveryId);
+    }, { connection, concurrency: 10 });
+    for (const w of [mediaWorker, certWorker, mailWorker, automationWorker, webhookWorker]) {
         w.on('failed', async (job, err) => {
             if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
                 await redisService.queues[redis_service_1.QUEUE_NAMES.DEAD_LETTER].add('dlq', {

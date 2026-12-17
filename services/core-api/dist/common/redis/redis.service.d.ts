@@ -5,6 +5,8 @@ export declare const QUEUE_NAMES: {
     readonly AUTOMATION: "lms-automation";
     readonly MEDIA: "lms-media-pipeline";
     readonly CERTIFICATES: "lms-certificates";
+    readonly MAIL: "lms-mail";
+    readonly WEBHOOKS: "lms-webhooks";
     readonly DEAD_LETTER: "lms-dead-letter";
 };
 export declare class RedisService implements OnModuleDestroy {
@@ -15,5 +17,9 @@ export declare class RedisService implements OnModuleDestroy {
     checkRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean>;
     revokeToken(jti: string, ttlSeconds: number): Promise<void>;
     isTokenRevoked(jti: string): Promise<boolean>;
+    markUserSuspended(userId: string, ttlSeconds?: number): Promise<void>;
+    isUserSuspended(userId: string): Promise<boolean>;
+    getOrSetJson<T>(key: string, ttlSeconds: number, fetcher: () => Promise<T>): Promise<T>;
+    invalidatePrefix(prefix: string): Promise<void>;
     onModuleDestroy(): Promise<void>;
 }

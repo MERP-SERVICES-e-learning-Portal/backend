@@ -27,12 +27,16 @@ let AuthService = class AuthService {
         this.redis = redis;
     }
     async register(input) {
+        if (input.role === client_1.Role.SUPER_ADMIN) {
+            throw new common_1.ForbiddenException('SUPER_ADMIN accounts cannot be self-registered.');
+        }
+        const slug = input.organizationSlug?.trim() || process.env.DEFAULT_ORG_SLUG || 'merp-services';
         const org = await this.prisma.organization.upsert({
-            where: { slug: input.organizationSlug },
+            where: { slug },
             update: {},
             create: {
-                slug: input.organizationSlug,
-                name: input.organizationName || input.organizationSlug,
+                slug,
+                name: input.organizationName || slug,
             },
         });
         const existing = await this.prisma.user.findUnique({
@@ -41,35 +45,207 @@ let AuthService = class AuthService {
         if (existing) {
             throw new common_1.ConflictException('User already exists in this organization');
         }
+        const assignedRole = input.role || client_1.Role.STUDENT;
+        const isPortalApplicant = assignedRole === client_1.Role.INSTRUCTOR || assignedRole === client_1.Role.ORG_ADMIN;
+        if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(input.password)) {
+            throw new common_1.BadRequestException('Password must be at least 8 characters and include uppercase, lowercase, number, and special character.');
+        }
         const passwordHash = await bcrypt.hash(input.password, 12);
-        const user = await this.prisma.user.create({
-            data: {
-                organizationId: org.id,
-                email: input.email,
-                passwordHash,
-                fullName: input.fullName,
-                role: input.role || client_1.Role.STUDENT,
-            },
+        const user = await this.prisma.$transaction(async (tx) => {
+            const created = await tx.user.create({
+                data: {
+                    organizationId: org.id,
+                    email: input.email,
+                    passwordHash,
+                    fullName: input.fullName,
+                    role: assignedRole,
+                    verificationStatus: isPortalApplicant
+                        ? client_1.VerificationStatus.PENDING_REVIEW
+                        : client_1.VerificationStatus.UNVERIFIED,
+                },
+            });
+            if (isPortalApplicant) {
+                const verification = await tx.userVerification.create({
+                    data: {
+                        userId: created.id,
+                        documentType: 'PORTAL_SIGNUP',
+                        documentNumber: assignedRole,
+                        s3DocumentKey: `signup/${created.id}`,
+                        status: client_1.VerificationStatus.PENDING_REVIEW,
+                    },
+                });
+                const approval = await tx.approvalRequest.create({
+                    data: {
+                        organizationId: org.id,
+                        makerId: created.id,
+                        actionType: client_1.GovernanceActionType.APPROVE_USER_KYC,
+                        targetResourceId: verification.id,
+                        payloadJson: { verificationId: verification.id, requestedRole: assignedRole, email: created.email },
+                        reason: `New ${assignedRole} portal registration awaiting Super Admin approval`,
+                        status: client_1.ApprovalStatus.PENDING,
+                    },
+                });
+                await tx.outboxEvent.create({
+                    data: {
+                        aggregateType: 'ApprovalRequest',
+                        aggregateId: approval.id,
+                        eventType: 'governance.approval_requested',
+                        payload: {
+                            approvalId: approval.id,
+                            organizationId: org.id,
+                            actionType: approval.actionType,
+                            makerId: created.id,
+                        },
+                        status: client_1.OutboxStatus.PENDING,
+                    },
+                });
+            }
+            return created;
         });
         return this.issueTokens(user.id, user.email, user.organizationId, user.role);
     }
-    async login(organizationSlug, email, password) {
-        const org = await this.prisma.organization.findUnique({ where: { slug: organizationSlug } });
-        if (!org)
-            throw new common_1.UnauthorizedException('Invalid credentials');
-        const user = await this.prisma.user.findUnique({
-            where: { organizationId_email: { organizationId: org.id, email } },
-        });
+    async login(email, password, organizationSlug, meta) {
+        const normalizedEmail = email.trim().toLowerCase();
+        const lockKey = `auth:lock:${normalizedEmail}`;
+        const failKey = `auth:fail:${normalizedEmail}`;
+        if (await this.redis.client.get(lockKey)) {
+            throw new common_1.HttpException('Account temporarily locked due to repeated failed sign-in attempts. Try again in 15 minutes.', common_1.HttpStatus.TOO_MANY_REQUESTS);
+        }
+        let user = null;
+        if (organizationSlug?.trim()) {
+            const org = await this.prisma.organization.findUnique({ where: { slug: organizationSlug.trim() } });
+            if (!org)
+                throw new common_1.UnauthorizedException('Invalid credentials');
+            user = await this.prisma.user.findUnique({
+                where: { organizationId_email: { organizationId: org.id, email: normalizedEmail } },
+            });
+        }
+        else {
+            user = await this.prisma.user.findFirst({
+                where: { email: normalizedEmail, isActive: true },
+                orderBy: { createdAt: 'asc' },
+            });
+        }
         if (!user || !user.isActive || !(await bcrypt.compare(password, user.passwordHash))) {
+            const fails = await this.redis.client.incr(failKey);
+            if (fails === 1)
+                await this.redis.client.expire(failKey, 900);
+            if (fails >= 5) {
+                await this.redis.client.set(lockKey, '1', 'EX', 900);
+            }
             throw new common_1.UnauthorizedException('Invalid credentials');
         }
-        return this.issueTokens(user.id, user.email, user.organizationId, user.role);
+        await this.redis.client.del(failKey);
+        return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
     }
-    async logout(jti) {
+    async refresh(refreshToken, meta) {
+        try {
+            const payload = await this.jwtService.verifyAsync(refreshToken, {
+                secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
+            });
+            if (payload.type !== 'refresh' || (payload.jti && (await this.redis.isTokenRevoked(payload.jti)))) {
+                throw new common_1.UnauthorizedException('Invalid refresh token');
+            }
+            if (payload.jti) {
+                const tokenHash = (0, crypto_1.createHash)('sha256').update(payload.jti).digest('hex');
+                const session = await this.prisma.userSession.findUnique({ where: { tokenHash } });
+                if (session?.revokedAt) {
+                    throw new common_1.UnauthorizedException('Session has been revoked');
+                }
+                await this.prisma.userSession
+                    .updateMany({ where: { tokenHash }, data: { revokedAt: new Date() } })
+                    .catch(() => undefined);
+                await this.redis.revokeToken(payload.jti, 7 * 24 * 3600);
+            }
+            const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+            if (!user || !user.isActive) {
+                throw new common_1.UnauthorizedException('Account inactive');
+            }
+            return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
+        }
+        catch {
+            throw new common_1.UnauthorizedException('Invalid or expired refresh token');
+        }
+    }
+    async getProfile(userId) {
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                fullName: true,
+                role: true,
+                verificationStatus: true,
+                organizationId: true,
+                createdAt: true,
+                organization: { select: { name: true, slug: true } },
+            },
+        });
+        if (!user)
+            throw new common_1.UnauthorizedException('User not found');
+        return user;
+    }
+    async updateProfile(userId, fullName) {
+        return this.prisma.user.update({
+            where: { id: userId },
+            data: { fullName },
+            select: { id: true, email: true, fullName: true, role: true, organizationId: true },
+        });
+    }
+    async changePassword(userId, currentPassword, newPassword) {
+        const user = await this.prisma.user.findUnique({ where: { id: userId } });
+        if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+            throw new common_1.UnauthorizedException('Current password is incorrect');
+        }
+        const passwordHash = await bcrypt.hash(newPassword, 12);
+        await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+        return { changed: true };
+    }
+    async logout(jti, refreshToken) {
         await this.redis.revokeToken(jti, 900);
+        if (refreshToken) {
+            try {
+                const payload = await this.jwtService.verifyAsync(refreshToken, {
+                    secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
+                });
+                if (payload.jti) {
+                    await this.redis.revokeToken(payload.jti, 7 * 24 * 3600);
+                }
+            }
+            catch {
+            }
+        }
         return { revoked: true };
     }
-    async issueTokens(sub, email, organizationId, role) {
+    async listSessions(userId) {
+        return this.prisma.userSession.findMany({
+            where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+            select: {
+                id: true,
+                ipAddress: true,
+                userAgent: true,
+                lastActiveAt: true,
+                expiresAt: true,
+                createdAt: true,
+            },
+            orderBy: { lastActiveAt: 'desc' },
+        });
+    }
+    async revokeSession(userId, sessionId) {
+        const res = await this.prisma.userSession.updateMany({
+            where: { id: sessionId, userId, revokedAt: null },
+            data: { revokedAt: new Date() },
+        });
+        return { revoked: res.count > 0 };
+    }
+    async revokeAllSessions(userId) {
+        const res = await this.prisma.userSession.updateMany({
+            where: { userId, revokedAt: null },
+            data: { revokedAt: new Date() },
+        });
+        return { revokedCount: res.count };
+    }
+    async issueTokens(sub, email, organizationId, role, meta) {
         const jti = (0, crypto_1.randomUUID)();
         const payload = { sub, email, organizationId, role, jti };
         const accessToken = await this.jwtService.signAsync(payload, {
@@ -80,6 +256,18 @@ let AuthService = class AuthService {
             secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
             expiresIn: process.env.JWT_REFRESH_TTL || '7d',
         });
+        const tokenHash = (0, crypto_1.createHash)('sha256').update(jti).digest('hex');
+        await this.prisma.userSession
+            .create({
+            data: {
+                userId: sub,
+                tokenHash,
+                ipAddress: meta?.ipAddress,
+                userAgent: meta?.userAgent?.slice(0, 255),
+                expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            },
+        })
+            .catch(() => undefined);
         return { accessToken, refreshToken };
     }
 };

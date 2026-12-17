@@ -17,6 +17,7 @@ const common_1 = require("@nestjs/common");
 const swagger_1 = require("@nestjs/swagger");
 const client_1 = require("@prisma/client");
 const class_validator_1 = require("class-validator");
+const pagination_dto_1 = require("../../common/dto/pagination.dto");
 const auth_guard_1 = require("../../common/guards/auth.guard");
 const courses_service_1 = require("./courses.service");
 class CreateCourseDto {
@@ -24,6 +25,9 @@ class CreateCourseDto {
     slug;
     description;
     passingScore;
+    priceCents;
+    currency;
+    category;
 }
 __decorate([
     (0, class_validator_1.IsString)(),
@@ -43,6 +47,69 @@ __decorate([
     (0, class_validator_1.Min)(1),
     __metadata("design:type", Number)
 ], CreateCourseDto.prototype, "passingScore", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(0),
+    __metadata("design:type", Number)
+], CreateCourseDto.prototype, "priceCents", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], CreateCourseDto.prototype, "currency", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], CreateCourseDto.prototype, "category", void 0);
+class UpdateCourseDto {
+    title;
+    description;
+    passingScore;
+    priceCents;
+    currency;
+    category;
+    version;
+}
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], UpdateCourseDto.prototype, "title", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], UpdateCourseDto.prototype, "description", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(1),
+    __metadata("design:type", Number)
+], UpdateCourseDto.prototype, "passingScore", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(0),
+    __metadata("design:type", Number)
+], UpdateCourseDto.prototype, "priceCents", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], UpdateCourseDto.prototype, "currency", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], UpdateCourseDto.prototype, "category", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(1),
+    __metadata("design:type", Number)
+], UpdateCourseDto.prototype, "version", void 0);
 class CreateModuleDto {
     title;
     sortOrder;
@@ -96,35 +163,89 @@ __decorate([
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], RegisterMediaDto.prototype, "s3RawKey", void 0);
+class UpdateCourseStatusDto {
+    status;
+}
+__decorate([
+    (0, class_validator_1.IsEnum)(client_1.CourseStatus),
+    __metadata("design:type", String)
+], UpdateCourseStatusDto.prototype, "status", void 0);
+class PresignUploadDto {
+    filename;
+    contentType;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], PresignUploadDto.prototype, "filename", void 0);
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], PresignUploadDto.prototype, "contentType", void 0);
 let CoursesController = class CoursesController {
     coursesService;
     constructor(coursesService) {
         this.coursesService = coursesService;
     }
-    listPublished(req) {
-        return this.coursesService.listPublishedCourses(req.user.organizationId);
+    listPublished(req, query) {
+        return this.coursesService.listPublishedCourses(req.user.organizationId, query.page, query.limit);
+    }
+    search(req, q = '') {
+        return this.coursesService.searchCourses(req.user.organizationId, q);
+    }
+    getById(req, courseId) {
+        return this.coursesService.getCourseById(req.user.organizationId, courseId);
     }
     createCourse(req, dto) {
         return this.coursesService.createCourse(req.user.organizationId, req.user.sub, dto);
     }
-    addModule(courseId, dto) {
-        return this.coursesService.addModule(courseId, dto);
+    updateCourse(req, courseId, dto) {
+        return this.coursesService.updateCourse(req.user.organizationId, courseId, dto);
     }
-    addLesson(moduleId, dto) {
-        return this.coursesService.addLesson(moduleId, dto);
+    updateStatus(req, courseId, dto) {
+        return this.coursesService.updateCourseStatus(req.user.organizationId, courseId, dto.status);
     }
-    registerMedia(lessonId, dto) {
-        return this.coursesService.registerMediaAsset(lessonId, dto.s3RawKey);
+    addModule(req, courseId, dto) {
+        return this.coursesService.addModule(req.user.organizationId, courseId, dto);
+    }
+    addLesson(req, moduleId, dto) {
+        return this.coursesService.addLesson(req.user.organizationId, moduleId, dto);
+    }
+    presignUpload(req, lessonId, dto) {
+        return this.coursesService.createPresignedUpload(req.user.organizationId, req.user.sub, lessonId, dto.filename, dto.contentType);
+    }
+    registerMedia(req, lessonId, dto) {
+        return this.coursesService.registerMediaAsset(req.user.organizationId, lessonId, dto.s3RawKey);
+    }
+    playback(req, lessonId) {
+        return this.coursesService.getLessonPlayback(req.user.organizationId, req.user.sub, req.user.role, lessonId);
     }
 };
 exports.CoursesController = CoursesController;
 __decorate([
     (0, common_1.Get)(),
     __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Query)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [Object, pagination_dto_1.PaginationQueryDto]),
     __metadata("design:returntype", void 0)
 ], CoursesController.prototype, "listPublished", null);
+__decorate([
+    (0, common_1.Get)('search'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Query)('q')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "search", null);
+__decorate([
+    (0, common_1.Get)(':courseId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('courseId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "getById", null);
 __decorate([
     (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
     (0, common_1.Post)(),
@@ -136,31 +257,72 @@ __decorate([
 ], CoursesController.prototype, "createCourse", null);
 __decorate([
     (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
-    (0, common_1.Post)(':courseId/modules'),
-    __param(0, (0, common_1.Param)('courseId')),
-    __param(1, (0, common_1.Body)()),
+    (0, common_1.Patch)(':courseId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('courseId')),
+    __param(2, (0, common_1.Body)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, CreateModuleDto]),
+    __metadata("design:paramtypes", [Object, String, UpdateCourseDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "updateCourse", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Patch)(':courseId/status'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('courseId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, UpdateCourseStatusDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "updateStatus", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Post)(':courseId/modules'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('courseId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, CreateModuleDto]),
     __metadata("design:returntype", void 0)
 ], CoursesController.prototype, "addModule", null);
 __decorate([
     (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
     (0, common_1.Post)('modules/:moduleId/lessons'),
-    __param(0, (0, common_1.Param)('moduleId')),
-    __param(1, (0, common_1.Body)()),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('moduleId')),
+    __param(2, (0, common_1.Body)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, CreateLessonDto]),
+    __metadata("design:paramtypes", [Object, String, CreateLessonDto]),
     __metadata("design:returntype", void 0)
 ], CoursesController.prototype, "addLesson", null);
 __decorate([
     (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
-    (0, common_1.Post)('lessons/:lessonId/media'),
-    __param(0, (0, common_1.Param)('lessonId')),
-    __param(1, (0, common_1.Body)()),
+    (0, common_1.Post)('lessons/:lessonId/media/presign'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('lessonId')),
+    __param(2, (0, common_1.Body)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, RegisterMediaDto]),
+    __metadata("design:paramtypes", [Object, String, PresignUploadDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "presignUpload", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Post)('lessons/:lessonId/media'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('lessonId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, RegisterMediaDto]),
     __metadata("design:returntype", void 0)
 ], CoursesController.prototype, "registerMedia", null);
+__decorate([
+    (0, common_1.Get)('lessons/:lessonId/playback'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('lessonId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "playback", null);
 exports.CoursesController = CoursesController = __decorate([
     (0, swagger_1.ApiTags)('Courses'),
     (0, swagger_1.ApiBearerAuth)(),

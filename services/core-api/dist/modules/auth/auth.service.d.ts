@@ -18,39 +18,59 @@ export declare class AuthService {
         accessToken: string;
         refreshToken: string;
     }>;
-    login(email: string, password: string, organizationSlug?: string): Promise<{
+    login(email: string, password: string, organizationSlug?: string, meta?: {
+        ipAddress?: string;
+        userAgent?: string;
+    }): Promise<{
         accessToken: string;
         refreshToken: string;
     }>;
-    refresh(refreshToken: string): Promise<{
+    refresh(refreshToken: string, meta?: {
+        ipAddress?: string;
+        userAgent?: string;
+    }): Promise<{
         accessToken: string;
         refreshToken: string;
     }>;
     getProfile(userId: string): Promise<{
-        id: string;
-        organizationId: string;
-        createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        role: import(".prisma/client").$Enums.Role;
-        verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+        id: string;
+        createdAt: Date;
+        organizationId: string;
         email: string;
         fullName: string;
+        role: import(".prisma/client").$Enums.Role;
+        verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
     }>;
     updateProfile(userId: string, fullName: string): Promise<{
         id: string;
         organizationId: string;
-        role: import(".prisma/client").$Enums.Role;
         email: string;
         fullName: string;
+        role: import(".prisma/client").$Enums.Role;
     }>;
     changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{
         changed: boolean;
     }>;
     logout(jti: string, refreshToken?: string): Promise<{
         revoked: boolean;
+    }>;
+    listSessions(userId: string): Promise<{
+        id: string;
+        createdAt: Date;
+        ipAddress: string | null;
+        userAgent: string | null;
+        lastActiveAt: Date;
+        expiresAt: Date;
+    }[]>;
+    revokeSession(userId: string, sessionId: string): Promise<{
+        revoked: boolean;
+    }>;
+    revokeAllSessions(userId: string): Promise<{
+        revokedCount: number;
     }>;
     private issueTokens;
 }

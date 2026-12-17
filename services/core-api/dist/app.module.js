@@ -40,6 +40,11 @@ const admin_controller_1 = require("./modules/governance/admin.controller");
 const governance_service_1 = require("./modules/governance/governance.service");
 const super_admin_controller_1 = require("./modules/governance/super-admin.controller");
 const health_controller_1 = require("./modules/health/health.controller");
+const api_keys_service_1 = require("./modules/platform-ops/api-keys.service");
+const platform_ops_controller_1 = require("./modules/platform-ops/platform-ops.controller");
+const platform_ops_service_1 = require("./modules/platform-ops/platform-ops.service");
+const presence_service_1 = require("./modules/platform-ops/presence.service");
+const webhooks_service_1 = require("./modules/platform-ops/webhooks.service");
 const student_controller_1 = require("./modules/student/student.controller");
 const verification_controller_1 = require("./modules/verification/verification.controller");
 const verification_service_1 = require("./modules/verification/verification.service");
@@ -64,6 +69,7 @@ exports.AppModule = AppModule = __decorate([
             admin_controller_1.AdminController,
             super_admin_controller_1.SuperAdminController,
             student_controller_1.StudentController,
+            platform_ops_controller_1.PlatformOpsController,
         ],
         providers: [
             prisma_service_1.PrismaService,
@@ -84,6 +90,10 @@ exports.AppModule = AppModule = __decorate([
             outbox_service_1.OutboxService,
             verification_service_1.VerificationService,
             governance_service_1.GovernanceService,
+            platform_ops_service_1.PlatformOpsService,
+            webhooks_service_1.WebhooksService,
+            api_keys_service_1.ApiKeysService,
+            presence_service_1.PresenceService,
             { provide: core_1.APP_GUARD, useClass: rate_limit_guard_1.RateLimitGuard },
             { provide: core_1.APP_INTERCEPTOR, useClass: idempotency_interceptor_1.IdempotencyInterceptor },
         ],

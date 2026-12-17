@@ -31,6 +31,11 @@ import { AdminController } from './modules/governance/admin.controller';
 import { GovernanceService } from './modules/governance/governance.service';
 import { SuperAdminController } from './modules/governance/super-admin.controller';
 import { HealthController } from './modules/health/health.controller';
+import { ApiKeysService } from './modules/platform-ops/api-keys.service';
+import { PlatformOpsController } from './modules/platform-ops/platform-ops.controller';
+import { PlatformOpsService } from './modules/platform-ops/platform-ops.service';
+import { PresenceService } from './modules/platform-ops/presence.service';
+import { WebhooksService } from './modules/platform-ops/webhooks.service';
 import { StudentController } from './modules/student/student.controller';
 import { VerificationController } from './modules/verification/verification.controller';
 import { VerificationService } from './modules/verification/verification.service';
@@ -52,6 +57,7 @@ import { VerificationService } from './modules/verification/verification.service
     AdminController,
     SuperAdminController,
     StudentController,
+    PlatformOpsController,
   ],
   providers: [
     PrismaService,
@@ -72,6 +78,10 @@ import { VerificationService } from './modules/verification/verification.service
     OutboxService,
     VerificationService,
     GovernanceService,
+    PlatformOpsService,
+    WebhooksService,
+    ApiKeysService,
+    PresenceService,
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
   ],

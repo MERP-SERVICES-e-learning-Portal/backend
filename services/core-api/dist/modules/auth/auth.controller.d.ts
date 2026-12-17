@@ -31,42 +31,68 @@ export declare class AuthController {
         accessToken: string;
         refreshToken: string;
     }>;
-    login(dto: LoginDto): Promise<{
+    login(dto: LoginDto, req: {
+        ip?: string;
+        headers?: Record<string, string | string[] | undefined>;
+    }): Promise<{
         accessToken: string;
         refreshToken: string;
     }>;
-    refresh(dto: RefreshDto): Promise<{
+    refresh(dto: RefreshDto, req: {
+        ip?: string;
+        headers?: Record<string, string | string[] | undefined>;
+    }): Promise<{
         accessToken: string;
         refreshToken: string;
     }>;
     me(req: {
         user: AuthUser;
     }): Promise<{
-        id: string;
-        organizationId: string;
-        createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        role: import(".prisma/client").$Enums.Role;
-        verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+        id: string;
+        createdAt: Date;
+        organizationId: string;
         email: string;
         fullName: string;
+        role: import(".prisma/client").$Enums.Role;
+        verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
     }>;
     updateMe(req: {
         user: AuthUser;
     }, dto: UpdateProfileDto): Promise<{
         id: string;
         organizationId: string;
-        role: import(".prisma/client").$Enums.Role;
         email: string;
         fullName: string;
+        role: import(".prisma/client").$Enums.Role;
     }>;
     changePassword(req: {
         user: AuthUser;
     }, dto: ChangePasswordDto): Promise<{
         changed: boolean;
+    }>;
+    listSessions(req: {
+        user: AuthUser;
+    }): Promise<{
+        id: string;
+        createdAt: Date;
+        ipAddress: string | null;
+        userAgent: string | null;
+        lastActiveAt: Date;
+        expiresAt: Date;
+    }[]>;
+    revokeSession(req: {
+        user: AuthUser;
+    }, sessionId: string): Promise<{
+        revoked: boolean;
+    }>;
+    revokeAllSessions(req: {
+        user: AuthUser;
+    }): Promise<{
+        revokedCount: number;
     }>;
     logout(req: {
         user: AuthUser;

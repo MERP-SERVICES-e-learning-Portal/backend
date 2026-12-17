@@ -31,14 +31,35 @@ let EnrollmentsController = class EnrollmentsController {
     constructor(enrollmentsService) {
         this.enrollmentsService = enrollmentsService;
     }
-    enroll(req, courseId) {
-        return this.enrollmentsService.enroll(req.user.sub, courseId);
+    listMine(req) {
+        return this.enrollmentsService.listMyEnrollments(req.user.sub);
     }
-    heartbeat(enrollmentId, lessonId, dto) {
-        return this.enrollmentsService.recordProgress(enrollmentId, lessonId, dto.watchedSeconds);
+    getDetail(req, enrollmentId) {
+        return this.enrollmentsService.getEnrollmentDetail(req.user.sub, enrollmentId);
+    }
+    enroll(req, courseId) {
+        return this.enrollmentsService.enroll(req.user.organizationId, req.user.sub, courseId);
+    }
+    heartbeat(req, enrollmentId, lessonId, dto) {
+        return this.enrollmentsService.recordProgress(req.user.sub, enrollmentId, lessonId, dto.watchedSeconds);
     }
 };
 exports.EnrollmentsController = EnrollmentsController;
+__decorate([
+    (0, common_1.Get)('my'),
+    __param(0, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], EnrollmentsController.prototype, "listMine", null);
+__decorate([
+    (0, common_1.Get)(':enrollmentId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('enrollmentId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], EnrollmentsController.prototype, "getDetail", null);
 __decorate([
     (0, common_1.Post)('courses/:courseId'),
     __param(0, (0, common_1.Req)()),
@@ -49,11 +70,12 @@ __decorate([
 ], EnrollmentsController.prototype, "enroll", null);
 __decorate([
     (0, common_1.Post)(':enrollmentId/lessons/:lessonId/heartbeat'),
-    __param(0, (0, common_1.Param)('enrollmentId')),
-    __param(1, (0, common_1.Param)('lessonId')),
-    __param(2, (0, common_1.Body)()),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('enrollmentId')),
+    __param(2, (0, common_1.Param)('lessonId')),
+    __param(3, (0, common_1.Body)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, HeartbeatDto]),
+    __metadata("design:paramtypes", [Object, String, String, HeartbeatDto]),
     __metadata("design:returntype", void 0)
 ], EnrollmentsController.prototype, "heartbeat", null);
 exports.EnrollmentsController = EnrollmentsController = __decorate([

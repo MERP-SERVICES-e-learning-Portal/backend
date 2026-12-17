@@ -38,6 +38,9 @@ let JwtAuthGuard = class JwtAuthGuard {
             if (payload.jti && (await this.redis.isTokenRevoked(payload.jti))) {
                 throw new common_1.UnauthorizedException('Token has been revoked');
             }
+            if (await this.redis.isUserSuspended(payload.sub)) {
+                throw new common_1.UnauthorizedException('Account has been suspended');
+            }
             req.user = payload;
             return true;
         }

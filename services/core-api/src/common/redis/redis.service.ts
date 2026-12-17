@@ -7,6 +7,7 @@ export const QUEUE_NAMES = {
   MEDIA: 'lms-media-pipeline',
   CERTIFICATES: 'lms-certificates',
   MAIL: 'lms-mail',
+  WEBHOOKS: 'lms-webhooks',
   DEAD_LETTER: 'lms-dead-letter',
 } as const;
 
@@ -41,6 +42,7 @@ export class RedisService implements OnModuleDestroy {
       [QUEUE_NAMES.MEDIA]: new Queue(QUEUE_NAMES.MEDIA, { connection, defaultJobOptions }),
       [QUEUE_NAMES.CERTIFICATES]: new Queue(QUEUE_NAMES.CERTIFICATES, { connection, defaultJobOptions }),
       [QUEUE_NAMES.MAIL]: new Queue(QUEUE_NAMES.MAIL, { connection, defaultJobOptions }),
+      [QUEUE_NAMES.WEBHOOKS]: new Queue(QUEUE_NAMES.WEBHOOKS, { connection, defaultJobOptions }),
       [QUEUE_NAMES.DEAD_LETTER]: new Queue(QUEUE_NAMES.DEAD_LETTER, { connection }),
     };
   }

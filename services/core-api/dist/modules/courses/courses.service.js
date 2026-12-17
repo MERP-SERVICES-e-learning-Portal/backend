@@ -12,11 +12,18 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CoursesService = void 0;
 const common_1 = require("@nestjs/common");
 const client_1 = require("@prisma/client");
+const pagination_dto_1 = require("../../common/dto/pagination.dto");
 const prisma_service_1 = require("../../common/prisma/prisma.service");
+const redis_service_1 = require("../../common/redis/redis.service");
+const s3_storage_service_1 = require("../../common/storage/s3-storage.service");
 let CoursesService = class CoursesService {
     prisma;
-    constructor(prisma) {
+    s3;
+    redis;
+    constructor(prisma, s3, redis) {
         this.prisma = prisma;
+        this.s3 = s3;
+        this.redis = redis;
     }
     async createCourse(organizationId, instructorId, dto) {
         return this.prisma.course.create({
@@ -27,11 +34,55 @@ let CoursesService = class CoursesService {
                 slug: dto.slug,
                 description: dto.description,
                 passingScore: dto.passingScore ?? 70,
+                priceCents: dto.priceCents ?? 0,
+                currency: dto.currency ?? 'USD',
+                category: dto.category ?? 'Engineering',
                 status: client_1.CourseStatus.DRAFT,
             },
         });
     }
-    async addModule(courseId, dto) {
+    async updateCourse(organizationId, courseId, dto) {
+        const existing = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
+        if (!existing)
+            throw new common_1.NotFoundException('Course not found');
+        if (dto.version !== undefined) {
+            const updated = await this.prisma.course.updateMany({
+                where: { id: courseId, organizationId, version: dto.version },
+                data: {
+                    title: dto.title,
+                    description: dto.description,
+                    passingScore: dto.passingScore,
+                    priceCents: dto.priceCents,
+                    currency: dto.currency,
+                    category: dto.category,
+                    version: { increment: 1 },
+                },
+            });
+            if (updated.count === 0) {
+                throw new common_1.ConflictException('Course was modified concurrently; please refresh.');
+            }
+            return this.prisma.course.findUniqueOrThrow({ where: { id: courseId } });
+        }
+        const saved = await this.prisma.course.update({
+            where: { id: courseId },
+            data: {
+                title: dto.title,
+                description: dto.description,
+                passingScore: dto.passingScore,
+                priceCents: dto.priceCents,
+                currency: dto.currency,
+                category: dto.category,
+                version: { increment: 1 },
+            },
+        });
+        await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+        await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+        return saved;
+    }
+    async addModule(organizationId, courseId, dto) {
+        const course = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
+        if (!course)
+            throw new common_1.NotFoundException('Course not found');
         return this.prisma.module.create({
             data: {
                 courseId,
@@ -41,7 +92,12 @@ let CoursesService = class CoursesService {
             },
         });
     }
-    async addLesson(moduleId, dto) {
+    async addLesson(organizationId, moduleId, dto) {
+        const mod = await this.prisma.module.findFirst({
+            where: { id: moduleId, course: { organizationId } },
+        });
+        if (!mod)
+            throw new common_1.NotFoundException('Module not found');
         return this.prisma.lesson.create({
             data: {
                 moduleId,
@@ -52,8 +108,13 @@ let CoursesService = class CoursesService {
             },
         });
     }
-    async registerMediaAsset(lessonId, s3RawKey) {
-        const lesson = await this.prisma.lesson.findUnique({ where: { id: lessonId } });
+    async registerMediaAsset(organizationId, lessonId, s3RawKey) {
+        if (!s3RawKey.startsWith(`raw-media/${organizationId}/`)) {
+            throw new common_1.ForbiddenException('Invalid media storage key for organization');
+        }
+        const lesson = await this.prisma.lesson.findFirst({
+            where: { id: lessonId, module: { course: { organizationId } } },
+        });
         if (!lesson)
             throw new common_1.NotFoundException('Lesson not found');
         return this.prisma.$transaction(async (tx) => {
@@ -72,21 +133,124 @@ let CoursesService = class CoursesService {
             return asset;
         });
     }
-    async listPublishedCourses(organizationId) {
-        return this.prisma.course.findMany({
-            where: { organizationId, status: client_1.CourseStatus.PUBLISHED },
+    async listPublishedCourses(organizationId, page = 1, limit = 20) {
+        return this.redis.getOrSetJson(`cache:courses:pub:${organizationId}:${page}:${limit}`, 60, async () => {
+            const skip = (page - 1) * limit;
+            const [items, total] = await Promise.all([
+                this.prisma.course.findMany({
+                    where: { organizationId, status: client_1.CourseStatus.PUBLISHED },
+                    include: {
+                        modules: {
+                            orderBy: { sortOrder: 'asc' },
+                            include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+                        },
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    skip,
+                    take: limit,
+                }),
+                this.prisma.course.count({ where: { organizationId, status: client_1.CourseStatus.PUBLISHED } }),
+            ]);
+            return (0, pagination_dto_1.buildPaginatedResult)(items, total, page, limit);
+        });
+    }
+    async getCourseById(organizationId, courseId) {
+        const course = await this.prisma.course.findFirst({
+            where: { id: courseId, organizationId },
             include: {
+                instructor: { select: { id: true, fullName: true } },
                 modules: {
                     orderBy: { sortOrder: 'asc' },
                     include: { lessons: { orderBy: { sortOrder: 'asc' } } },
                 },
             },
         });
+        if (!course)
+            throw new common_1.NotFoundException('Course not found');
+        return course;
+    }
+    async updateCourseStatus(organizationId, courseId, status) {
+        const existing = await this.prisma.course.findFirst({
+            where: { id: courseId, organizationId },
+        });
+        if (!existing)
+            throw new common_1.NotFoundException('Course not found');
+        return this.prisma.course.update({
+            where: { id: courseId },
+            data: { status },
+        });
+    }
+    async searchCourses(organizationId, query) {
+        return this.prisma.course.findMany({
+            where: {
+                organizationId,
+                status: client_1.CourseStatus.PUBLISHED,
+                OR: [
+                    { title: { contains: query, mode: 'insensitive' } },
+                    { description: { contains: query, mode: 'insensitive' } },
+                ],
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 25,
+        });
+    }
+    async createPresignedUpload(organizationId, ownerUserId, lessonId, filename, contentType) {
+        const lesson = await this.prisma.lesson.findFirst({
+            where: { id: lessonId, module: { course: { organizationId } } },
+        });
+        if (!lesson)
+            throw new common_1.NotFoundException('Lesson not found');
+        const presigned = await this.s3.createPresignedUpload({
+            organizationId,
+            ownerUserId,
+            zone: client_1.StorageZone.RAW_MEDIA,
+            filename,
+            mimeType: contentType,
+        });
+        return {
+            s3RawKey: presigned.objectKey,
+            bucket: presigned.bucket,
+            contentType,
+            uploadUrl: presigned.uploadUrl,
+            expiresInSeconds: presigned.expiresInSeconds,
+        };
+    }
+    async getLessonPlayback(organizationId, userId, role, lessonId) {
+        const lesson = await this.prisma.lesson.findFirst({
+            where: { id: lessonId, module: { course: { organizationId } } },
+            include: { module: true },
+        });
+        if (!lesson)
+            throw new common_1.NotFoundException('Lesson not found');
+        if (role === client_1.Role.STUDENT && !lesson.isPreview) {
+            const enrolled = await this.prisma.enrollment.findUnique({
+                where: { userId_courseId: { userId, courseId: lesson.module.courseId } },
+            });
+            if (!enrolled) {
+                throw new common_1.ForbiddenException('Enrollment required to stream this lesson');
+            }
+        }
+        const asset = await this.prisma.mediaAsset.findFirst({
+            where: { lessonId },
+            orderBy: { createdAt: 'desc' },
+        });
+        if (!asset)
+            throw new common_1.NotFoundException('No media asset found for this lesson');
+        return {
+            mediaAssetId: asset.id,
+            status: asset.status,
+            hlsManifestUrl: asset.hlsManifest
+                ? await this.s3.createPresignedDownload(asset.hlsManifest, 300)
+                : null,
+            vttUrl: asset.vttKey ? await this.s3.createPresignedDownload(asset.vttKey, 300) : null,
+        };
     }
 };
 exports.CoursesService = CoursesService;
 exports.CoursesService = CoursesService = __decorate([
     (0, common_1.Injectable)(),
-    __metadata("design:paramtypes", [prisma_service_1.PrismaService])
+    __metadata("design:paramtypes", [prisma_service_1.PrismaService,
+        s3_storage_service_1.S3StorageService,
+        redis_service_1.RedisService])
 ], CoursesService);
 //# sourceMappingURL=courses.service.js.map
