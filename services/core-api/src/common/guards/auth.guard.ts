@@ -43,6 +43,9 @@ export class JwtAuthGuard implements CanActivate {
       if (payload.jti && (await this.redis.isTokenRevoked(payload.jti))) {
         throw new UnauthorizedException('Token has been revoked');
       }
+      if (await this.redis.isUserSuspended(payload.sub)) {
+        throw new UnauthorizedException('Account has been suspended');
+      }
       req.user = payload;
       return true;
     } catch {

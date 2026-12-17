@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CourseStatus, Role } from '@prisma/client';
 import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { CoursesService } from './courses.service';
 
@@ -19,6 +20,52 @@ class CreateCourseDto {
   @IsInt()
   @Min(1)
   passingScore?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  priceCents?: number;
+
+  @IsOptional()
+  @IsString()
+  currency?: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+}
+
+class UpdateCourseDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  passingScore?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  priceCents?: number;
+
+  @IsOptional()
+  @IsString()
+  currency?: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  version?: number;
 }
 
 class CreateModuleDto {
@@ -79,8 +126,12 @@ export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
 
   @Get()
-  listPublished(@Req() req: { user: AuthUser }) {
-    return this.coursesService.listPublishedCourses(req.user.organizationId);
+  listPublished(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.coursesService.listPublishedCourses(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+    );
   }
 
   @Get('search')
@@ -97,6 +148,16 @@ export class CoursesController {
   @Post()
   createCourse(@Req() req: { user: AuthUser }, @Body() dto: CreateCourseDto) {
     return this.coursesService.createCourse(req.user.organizationId, req.user.sub, dto);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Patch(':courseId')
+  updateCourse(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: UpdateCourseDto,
+  ) {
+    return this.coursesService.updateCourse(req.user.organizationId, courseId, dto);
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
@@ -131,18 +192,37 @@ export class CoursesController {
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post('lessons/:lessonId/media/presign')
-  presignUpload(@Param('lessonId') lessonId: string, @Body() dto: PresignUploadDto) {
-    return this.coursesService.createPresignedUpload(lessonId, dto.filename, dto.contentType);
+  presignUpload(
+    @Req() req: { user: AuthUser },
+    @Param('lessonId') lessonId: string,
+    @Body() dto: PresignUploadDto,
+  ) {
+    return this.coursesService.createPresignedUpload(
+      req.user.organizationId,
+      req.user.sub,
+      lessonId,
+      dto.filename,
+      dto.contentType,
+    );
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post('lessons/:lessonId/media')
-  registerMedia(@Param('lessonId') lessonId: string, @Body() dto: RegisterMediaDto) {
-    return this.coursesService.registerMediaAsset(lessonId, dto.s3RawKey);
+  registerMedia(
+    @Req() req: { user: AuthUser },
+    @Param('lessonId') lessonId: string,
+    @Body() dto: RegisterMediaDto,
+  ) {
+    return this.coursesService.registerMediaAsset(req.user.organizationId, lessonId, dto.s3RawKey);
   }
 
   @Get('lessons/:lessonId/playback')
-  playback(@Param('lessonId') lessonId: string) {
-    return this.coursesService.getLessonPlayback(lessonId);
+  playback(@Req() req: { user: AuthUser }, @Param('lessonId') lessonId: string) {
+    return this.coursesService.getLessonPlayback(
+      req.user.organizationId,
+      req.user.sub,
+      req.user.role,
+      lessonId,
+    );
   }
 }

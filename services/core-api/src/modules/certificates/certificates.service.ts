@@ -1,7 +1,9 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { StorageZone } from '@prisma/client';
 import { createHash } from 'crypto';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
 import { CertificatePdfService } from './certificate-pdf.service';
 
@@ -13,6 +15,8 @@ export class CertificatesService {
     private readonly prisma: PrismaService,
     private readonly s3: S3StorageService,
     private readonly pdfService: CertificatePdfService,
+    private readonly redis: RedisService,
+    private readonly mail: MailService,
   ) {}
 
   async issueForEnrollment(enrollmentId: string) {
@@ -56,7 +60,7 @@ export class CertificatesService {
       this.logger.warn(`S3 PDF upload skipped/failed for ${verificationHash}: ${String(err)}`);
     }
 
-    return this.prisma.certificate.create({
+    const cert = await this.prisma.certificate.create({
       data: {
         enrollmentId,
         verificationHash,
@@ -64,27 +68,41 @@ export class CertificatesService {
         issuedAt,
       },
     });
+
+    await this.mail.sendCertificateEmail(
+      enrollment.user.email,
+      enrollment.user.fullName,
+      enrollment.course.title,
+      verificationHash,
+      enrollment.course.organizationId,
+      enrollment.userId,
+      enrollmentId,
+    );
+
+    return cert;
   }
 
   async verifyByHash(hash: string) {
-    const cert = await this.prisma.certificate.findUnique({
-      where: { verificationHash: hash },
-      include: {
-        enrollment: {
-          include: {
-            user: { select: { fullName: true, email: true } },
-            course: { select: { title: true, slug: true } },
+    return this.redis.getOrSetJson(`cache:cert:verify:${hash}`, 300, async () => {
+      const cert = await this.prisma.certificate.findUnique({
+        where: { verificationHash: hash },
+        include: {
+          enrollment: {
+            include: {
+              user: { select: { fullName: true, email: true } },
+              course: { select: { title: true, slug: true } },
+            },
           },
         },
-      },
+      });
+      if (!cert) throw new NotFoundException('Certificate not found or invalid hash');
+      return {
+        valid: true,
+        verificationHash: cert.verificationHash,
+        issuedAt: cert.issuedAt,
+        learner: cert.enrollment.user.fullName,
+        course: cert.enrollment.course.title,
+      };
     });
-    if (!cert) throw new NotFoundException('Certificate not found or invalid hash');
-    return {
-      valid: true,
-      verificationHash: cert.verificationHash,
-      issuedAt: cert.issuedAt,
-      learner: cert.enrollment.user.fullName,
-      course: cert.enrollment.course.title,
-    };
   }
 }

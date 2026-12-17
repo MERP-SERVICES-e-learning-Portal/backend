@@ -1,12 +1,28 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { EnrollmentStatus, OutboxStatus } from '@prisma/client';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { CourseStatus, EngagementRisk, EnrollmentStatus, OrderStatus, OutboxStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 @Injectable()
 export class EnrollmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async enroll(userId: string, courseId: string) {
+  async enroll(organizationId: string, userId: string, courseId: string) {
+    const course = await this.prisma.course.findFirst({
+      where: { id: courseId, organizationId, status: CourseStatus.PUBLISHED },
+    });
+    if (!course) {
+      throw new NotFoundException('Published course not found in this organization');
+    }
+
+    if (course.priceCents > 0) {
+      const paidOrder = await this.prisma.order.findFirst({
+        where: { organizationId, userId, courseId, status: OrderStatus.PAID },
+      });
+      if (!paidOrder) {
+        throw new ForbiddenException('Payment required before enrolling in this paid course');
+      }
+    }
+
     return this.prisma.enrollment.upsert({
       where: { userId_courseId: { userId, courseId } },
       update: {},
@@ -60,8 +76,10 @@ export class EnrollmentsService {
   }
 
   /**
-   * Idempotent lesson progress heartbeat.
-   * Automatically recalculates course completion % and emits `course.completed` via Outbox.
+   * Idempotent lesson progress heartbeat with anti-forgery protections:
+   * 1. Enforces module drip-unlock schedule.
+   * 2. Clamps watch-time advancement to <= 120s per heartbeat to prevent instant spoofing.
+   * 3. Requires all course assessments to be passed before awarding course completion & certificate.
    */
   async recordProgress(
     userId: string,
@@ -71,47 +89,103 @@ export class EnrollmentsService {
   ) {
     const enrollment = await this.prisma.enrollment.findFirst({
       where: { id: enrollmentId, userId },
-      include: { course: { include: { modules: { include: { lessons: true } } } } },
+      include: {
+        course: {
+          include: {
+            modules: {
+              include: {
+                lessons: { include: { assessments: { select: { id: true } } } },
+              },
+            },
+          },
+        },
+      },
     });
     if (!enrollment) throw new NotFoundException('Enrollment not found');
 
-    const lesson = enrollment.course.modules
-      .flatMap((m) => m.lessons)
-      .find((l) => l.id === lessonId);
-    if (!lesson) throw new NotFoundException('Lesson does not belong to enrolled course');
+    let targetModule: (typeof enrollment.course.modules)[number] | undefined;
+    let targetLesson: (typeof enrollment.course.modules)[number]['lessons'][number] | undefined;
+    for (const mod of enrollment.course.modules) {
+      const found = mod.lessons.find((l) => l.id === lessonId);
+      if (found) {
+        targetModule = mod;
+        targetLesson = found;
+        break;
+      }
+    }
+    if (!targetLesson || !targetModule) {
+      throw new NotFoundException('Lesson does not belong to enrolled course');
+    }
 
-    const isLessonDone =
-      lesson.durationSeconds === 0 || watchedSeconds >= Math.floor(lesson.durationSeconds * 0.9);
+    const daysSinceEnroll = Math.floor(
+      (Date.now() - enrollment.enrolledAt.getTime()) / (1000 * 60 * 60 * 24),
+    );
+    if (daysSinceEnroll < targetModule.unlockAfter) {
+      throw new ForbiddenException(
+        `Module is locked. Unlocks in ${targetModule.unlockAfter - daysSinceEnroll} day(s).`,
+      );
+    }
 
     return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.lessonProgress.findUnique({
+        where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
+      });
+
+      const prevWatched = existing?.watchedSeconds ?? 0;
+      const clampedWatched = Math.max(prevWatched, Math.min(watchedSeconds, prevWatched + 120));
+      const isLessonDone =
+        Boolean(existing?.isCompleted) ||
+        targetLesson.durationSeconds === 0 ||
+        clampedWatched >= Math.floor(targetLesson.durationSeconds * 0.9);
+
       const progress = await tx.lessonProgress.upsert({
         where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
         update: {
-          watchedSeconds: { set: watchedSeconds },
-          isCompleted: isLessonDone ? true : undefined,
-          completedAt: isLessonDone ? new Date() : undefined,
+          watchedSeconds: clampedWatched,
+          isCompleted: isLessonDone,
+          completedAt: isLessonDone ? existing?.completedAt ?? new Date() : null,
         },
         create: {
           enrollmentId,
           lessonId,
-          watchedSeconds,
+          watchedSeconds: clampedWatched,
           isCompleted: isLessonDone,
           completedAt: isLessonDone ? new Date() : null,
         },
       });
 
-      const totalLessons = enrollment.course.modules.reduce((acc, m) => acc + m.lessons.length, 0);
+      const allLessons = enrollment.course.modules.flatMap((m) => m.lessons);
+      const totalLessons = allLessons.length;
       const completedCount = await tx.lessonProgress.count({
         where: { enrollmentId, isCompleted: true },
       });
+
+      const requiredAssessmentIds = allLessons.flatMap((l) => l.assessments.map((a) => a.id));
+      let allAssessmentsPassed = true;
+      if (requiredAssessmentIds.length > 0) {
+        const passedSubmissions = await tx.submission.findMany({
+          where: {
+            enrollmentId,
+            assessmentId: { in: requiredAssessmentIds },
+            grade: { is: { passed: true } },
+          },
+          select: { assessmentId: true },
+          distinct: ['assessmentId'],
+        });
+        allAssessmentsPassed = passedSubmissions.length >= requiredAssessmentIds.length;
+      }
+
       const progressPct = totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
-      const isCourseCompleted = totalLessons > 0 && completedCount >= totalLessons;
+      const isCourseCompleted =
+        totalLessons > 0 && completedCount >= totalLessons && allAssessmentsPassed;
 
       await tx.enrollment.update({
         where: { id: enrollmentId },
         data: {
           progressPct,
           lastActivityAt: new Date(),
+          engagementTier: 0,
+          engagementRisk: EngagementRisk.HEALTHY,
           status: isCourseCompleted ? EnrollmentStatus.COMPLETED : EnrollmentStatus.IN_PROGRESS,
           completedAt: isCourseCompleted && !enrollment.completedAt ? new Date() : enrollment.completedAt,
         },
@@ -123,10 +197,33 @@ export class EnrollmentsService {
             aggregateType: 'Enrollment',
             aggregateId: enrollmentId,
             eventType: 'course.completed',
-            payload: { enrollmentId, userId: enrollment.userId, courseId: enrollment.courseId },
+            payload: {
+              enrollmentId,
+              organizationId: enrollment.course.organizationId,
+              userId: enrollment.userId,
+              courseId: enrollment.courseId,
+            },
             status: OutboxStatus.PENDING,
           },
         });
+      } else {
+        for (const milestone of [50, 75]) {
+          if (enrollment.progressPct < milestone && progressPct >= milestone) {
+            await tx.outboxEvent.create({
+              data: {
+                aggregateType: 'Enrollment',
+                aggregateId: enrollmentId,
+                eventType: 'enrollment.milestone_reached',
+                payload: {
+                  enrollmentId,
+                  organizationId: enrollment.course.organizationId,
+                  milestonePct: milestone,
+                },
+                status: OutboxStatus.PENDING,
+              },
+            });
+          }
+        }
       }
 
       return { progress, progressPct, isCourseCompleted };

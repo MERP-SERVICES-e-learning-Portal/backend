@@ -17,6 +17,8 @@ exports.QUEUE_NAMES = {
     AUTOMATION: 'lms-automation',
     MEDIA: 'lms-media-pipeline',
     CERTIFICATES: 'lms-certificates',
+    MAIL: 'lms-mail',
+    WEBHOOKS: 'lms-webhooks',
     DEAD_LETTER: 'lms-dead-letter',
 };
 let RedisService = class RedisService {
@@ -44,6 +46,8 @@ let RedisService = class RedisService {
             [exports.QUEUE_NAMES.AUTOMATION]: new bullmq_1.Queue(exports.QUEUE_NAMES.AUTOMATION, { connection, defaultJobOptions }),
             [exports.QUEUE_NAMES.MEDIA]: new bullmq_1.Queue(exports.QUEUE_NAMES.MEDIA, { connection, defaultJobOptions }),
             [exports.QUEUE_NAMES.CERTIFICATES]: new bullmq_1.Queue(exports.QUEUE_NAMES.CERTIFICATES, { connection, defaultJobOptions }),
+            [exports.QUEUE_NAMES.MAIL]: new bullmq_1.Queue(exports.QUEUE_NAMES.MAIL, { connection, defaultJobOptions }),
+            [exports.QUEUE_NAMES.WEBHOOKS]: new bullmq_1.Queue(exports.QUEUE_NAMES.WEBHOOKS, { connection, defaultJobOptions }),
             [exports.QUEUE_NAMES.DEAD_LETTER]: new bullmq_1.Queue(exports.QUEUE_NAMES.DEAD_LETTER, { connection }),
         };
     }
@@ -70,6 +74,39 @@ let RedisService = class RedisService {
     async isTokenRevoked(jti) {
         const exists = await this.client.get(`revoked:jti:${jti}`);
         return exists === '1';
+    }
+    async markUserSuspended(userId, ttlSeconds = 900) {
+        await this.client.set(`revoked:user:${userId}`, '1', 'EX', Math.max(ttlSeconds, 1));
+    }
+    async isUserSuspended(userId) {
+        const exists = await this.client.get(`revoked:user:${userId}`);
+        return exists === '1';
+    }
+    async getOrSetJson(key, ttlSeconds, fetcher) {
+        try {
+            const cached = await this.client.get(key);
+            if (cached)
+                return JSON.parse(cached);
+        }
+        catch {
+        }
+        const fresh = await fetcher();
+        try {
+            await this.client.set(key, JSON.stringify(fresh), 'EX', ttlSeconds);
+        }
+        catch {
+        }
+        return fresh;
+    }
+    async invalidatePrefix(prefix) {
+        let cursor = '0';
+        do {
+            const [nextCursor, keys] = await this.client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 100);
+            cursor = nextCursor;
+            if (keys.length > 0) {
+                await this.client.del(...keys);
+            }
+        } while (cursor !== '0');
     }
     async onModuleDestroy() {
         await Promise.all(Object.values(this.queues).map((q) => q.close()));

@@ -6,6 +6,8 @@ export const QUEUE_NAMES = {
   AUTOMATION: 'lms-automation',
   MEDIA: 'lms-media-pipeline',
   CERTIFICATES: 'lms-certificates',
+  MAIL: 'lms-mail',
+  WEBHOOKS: 'lms-webhooks',
   DEAD_LETTER: 'lms-dead-letter',
 } as const;
 
@@ -39,6 +41,8 @@ export class RedisService implements OnModuleDestroy {
       [QUEUE_NAMES.AUTOMATION]: new Queue(QUEUE_NAMES.AUTOMATION, { connection, defaultJobOptions }),
       [QUEUE_NAMES.MEDIA]: new Queue(QUEUE_NAMES.MEDIA, { connection, defaultJobOptions }),
       [QUEUE_NAMES.CERTIFICATES]: new Queue(QUEUE_NAMES.CERTIFICATES, { connection, defaultJobOptions }),
+      [QUEUE_NAMES.MAIL]: new Queue(QUEUE_NAMES.MAIL, { connection, defaultJobOptions }),
+      [QUEUE_NAMES.WEBHOOKS]: new Queue(QUEUE_NAMES.WEBHOOKS, { connection, defaultJobOptions }),
       [QUEUE_NAMES.DEAD_LETTER]: new Queue(QUEUE_NAMES.DEAD_LETTER, { connection }),
     };
   }
@@ -70,6 +74,50 @@ export class RedisService implements OnModuleDestroy {
   async isTokenRevoked(jti: string): Promise<boolean> {
     const exists = await this.client.get(`revoked:jti:${jti}`);
     return exists === '1';
+  }
+
+  /** Instantly invalidates all active access tokens for a suspended user for 15 minutes. */
+  async markUserSuspended(userId: string, ttlSeconds = 900): Promise<void> {
+    await this.client.set(`revoked:user:${userId}`, '1', 'EX', Math.max(ttlSeconds, 1));
+  }
+
+  async isUserSuspended(userId: string): Promise<boolean> {
+    const exists = await this.client.get(`revoked:user:${userId}`);
+    return exists === '1';
+  }
+
+  /** Read-through JSON cache in Redis with TTL. */
+  async getOrSetJson<T>(
+    key: string,
+    ttlSeconds: number,
+    fetcher: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      const cached = await this.client.get(key);
+      if (cached) return JSON.parse(cached) as T;
+    } catch {
+      // Fallback to source if Redis cache read fails
+    }
+
+    const fresh = await fetcher();
+    try {
+      await this.client.set(key, JSON.stringify(fresh), 'EX', ttlSeconds);
+    } catch {
+      // Non-fatal cache write error
+    }
+    return fresh;
+  }
+
+  /** Non-blocking SCAN-based cache invalidation by prefix. */
+  async invalidatePrefix(prefix: string): Promise<void> {
+    let cursor = '0';
+    do {
+      const [nextCursor, keys] = await this.client.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 100);
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await this.client.del(...keys);
+      }
+    } while (cursor !== '0');
   }
 
   async onModuleDestroy(): Promise<void> {

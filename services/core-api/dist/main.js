@@ -3,13 +3,55 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const common_1 = require("@nestjs/common");
 const core_1 = require("@nestjs/core");
 const swagger_1 = require("@nestjs/swagger");
+const compression_1 = require("compression");
+const express_1 = require("express");
 const helmet_1 = require("helmet");
 const app_module_1 = require("./app.module");
+const http_exception_filter_1 = require("./common/filters/http-exception.filter");
 async function bootstrap() {
+    if (process.env.NODE_ENV === 'production') {
+        const access = process.env.JWT_ACCESS_SECRET || '';
+        const refresh = process.env.JWT_REFRESH_SECRET || '';
+        if (access.length < 32 || refresh.length < 32 || access.includes('change_me')) {
+            throw new Error('FATAL: Production JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be >= 32 chars.');
+        }
+    }
+    const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:4000')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean);
     const app = await core_1.NestFactory.create(app_module_1.AppModule);
-    app.use((0, helmet_1.default)());
-    app.enableCors({ origin: true, credentials: true });
+    app.getHttpAdapter().getInstance().set('trust proxy', 1);
+    app.enableShutdownHooks();
+    app.use((0, compression_1.default)());
+    app.use((0, helmet_1.default)({
+        contentSecurityPolicy: {
+            directives: {
+                defaultSrc: ["'self'"],
+                scriptSrc: ["'self'", "'unsafe-inline'"],
+                styleSrc: ["'self'", "'unsafe-inline'"],
+                imgSrc: ["'self'", 'data:', 'https:'],
+            },
+        },
+        hsts: { maxAge: 31536000, includeSubDomains: true },
+    }));
+    app.use((0, express_1.json)({ limit: '1mb' }));
+    app.use((0, express_1.urlencoded)({ extended: true, limit: '1mb' }));
+    app.enableCors({
+        origin: (origin, callback) => {
+            if (!origin || allowedOrigins.includes(origin)) {
+                callback(null, true);
+            }
+            else {
+                callback(new Error(`Origin ${origin} not allowed by CORS`));
+            }
+        },
+        credentials: true,
+        methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Request-Id'],
+    });
     app.setGlobalPrefix('api/v1');
+    app.useGlobalFilters(new http_exception_filter_1.GlobalHttpExceptionFilter());
     app.useGlobalPipes(new common_1.ValidationPipe({
         whitelist: true,
         forbidNonWhitelisted: true,

@@ -91,6 +91,51 @@ enum ScanStatus {
   QUARANTINED
 }
 
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum EmailStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum EmailCategory {
+  OTP
+  CERTIFICATE
+  ENGAGEMENT_NUDGE
+  MILESTONE_ENCOURAGEMENT
+  GOVERNANCE_ALERT
+}
+
+enum EngagementRisk {
+  HEALTHY
+  WARNING
+  AT_RISK
+  CRITICAL
+}
+
+enum BackupStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum BackupTrigger {
+  SCHEDULED
+  MANUAL
+}
+
+enum WebhookDeliveryStatus {
+  QUEUED
+  DELIVERED
+  FAILED
+}
+
 model Organization {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -104,6 +149,11 @@ model Organization {
   auditLogs        AuditLog[]
   approvalRequests ApprovalRequest[]
   storageObjects   StorageObject[]
+  coupons          Coupon[]
+  orders           Order[]
+  emailLogs        EmailDeliveryLog[]
+  webhooks         WebhookEndpoint[]
+  apiKeys          ApiKey[]
 
   @@index([slug])
 }
@@ -129,6 +179,9 @@ model User {
   makerApprovals     ApprovalRequest[]  @relation("ApprovalMaker")
   checkerApprovals   ApprovalRequest[]  @relation("ApprovalChecker")
   storageObjects     StorageObject[]
+  orders             Order[]
+  emailLogs          EmailDeliveryLog[]
+  sessions           UserSession[]
 
   @@unique([organizationId, email])
   @@index([email])
@@ -145,15 +198,19 @@ model Course {
   description    String
   status         CourseStatus @default(DRAFT)
   passingScore   Int          @default(70)
+  priceCents     Int          @default(0)
+  currency       String       @default("USD")
+  category       String       @default("Engineering")
   version        Int          @default(1)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  instructor     User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
-  modules        Module[]
-  enrollments    Enrollment[]
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  instructor      User             @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  modules         Module[]
+  enrollments     Enrollment[]
   automationRules AutomationRule[]
+  orders          Order[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -230,9 +287,12 @@ model Enrollment {
   courseId       String           @db.Uuid
   status         EnrollmentStatus @default(ENROLLED)
   progressPct    Float            @default(0)
+  engagementTier Int              @default(0)
+  engagementRisk EngagementRisk   @default(HEALTHY)
   enrolledAt     DateTime         @default(now())
   completedAt    DateTime?
   lastActivityAt DateTime         @default(now())
+  lastNudgedAt   DateTime?
 
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   course         Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -243,6 +303,7 @@ model Enrollment {
   @@unique([userId, courseId])
   @@index([courseId, status])
   @@index([lastActivityAt])
+  @@index([engagementRisk, lastActivityAt])
 }
 
 model LessonProgress {
@@ -434,4 +495,151 @@ model StorageObject {
 
   @@index([organizationId, zone])
   @@index([ownerUserId])
+}
+
+model Coupon {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  code           String
+  discountPct    Int          // 1..100
+  maxUses        Int          @default(100)
+  usedCount      Int          @default(0)
+  isActive       Boolean      @default(true)
+  expiresAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orders         Order[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+}
+
+model Order {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  userId         String       @db.Uuid
+  courseId       String       @db.Uuid
+  couponId       String?      @db.Uuid
+  amountCents    Int
+  currency       String       @default("USD")
+  status         OrderStatus  @default(PENDING)
+  providerRef    String?      @unique
+  paidAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  course         Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  coupon         Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
+  @@index([userId])
+}
+
+model EmailDeliveryLog {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  userId         String?       @db.Uuid
+  enrollmentId   String?       @db.Uuid
+  toEmail        String
+  category       EmailCategory
+  templateKey    String
+  subject        String
+  status         EmailStatus   @default(QUEUED)
+  providerMsgId  String?
+  errorMessage   String?
+  sentAt         DateTime?
+  createdAt      DateTime      @default(now())
+
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([userId, category, createdAt])
+  @@index([enrollmentId, templateKey, createdAt])
+}
+
+model SystemBackupRecord {
+  id             String        @id @default(uuid()) @db.Uuid
+  s3Key          String
+  sizeBytes      Int           @default(0)
+  checksumSha256 String?
+  status         BackupStatus  @default(RUNNING)
+  trigger        BackupTrigger @default(MANUAL)
+  errorMessage   String?
+  startedAt      DateTime      @default(now())
+  completedAt    DateTime?
+
+  @@index([status, startedAt])
+}
+
+model WebhookEndpoint {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @db.Uuid
+  url            String
+  description    String?
+  signingSecret  String
+  events         String[]
+  isActive       Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deliveries     WebhookDelivery[]
+
+  @@index([organizationId, isActive])
+}
+
+model WebhookDelivery {
+  id           String                @id @default(uuid()) @db.Uuid
+  endpointId   String                @db.Uuid
+  eventType    String
+  payloadJson  Json
+  status       WebhookDeliveryStatus @default(QUEUED)
+  httpStatus   Int?
+  attemptCount Int                   @default(0)
+  errorMessage String?
+  deliveredAt  DateTime?
+  createdAt    DateTime              @default(now())
+
+  endpoint     WebhookEndpoint       @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([endpointId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ApiKey {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  keyPrefix      String
+  keyHash        String       @unique
+  scopes         String[]
+  expiresAt      DateTime?
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, revokedAt])
+}
+
+model UserSession {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  tokenHash    String    @unique
+  ipAddress    String?
+  userAgent    String?
+  lastActiveAt DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
 }

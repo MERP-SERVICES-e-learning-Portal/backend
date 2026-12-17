@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { IsBoolean, IsObject, IsString } from 'class-validator';
-import { JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
+import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { QUEUE_NAMES, RedisService } from '../../common/redis/redis.service';
 import { AutomationService } from './automation.service';
 
@@ -42,20 +42,28 @@ export class AutomationController {
   }
 
   @Post('courses/:courseId/rules')
-  createRule(@Param('courseId') courseId: string, @Body() dto: CreateRuleDto) {
-    return this.automationService.createRule(courseId, {
+  createRule(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: CreateRuleDto,
+  ) {
+    return this.automationService.createRule(req.user.organizationId, courseId, {
       ...dto,
       configJson: dto.configJson as never,
     });
   }
 
   @Get('courses/:courseId/rules')
-  listRules(@Param('courseId') courseId: string) {
-    return this.automationService.listCourseRules(courseId);
+  listRules(@Req() req: { user: AuthUser }, @Param('courseId') courseId: string) {
+    return this.automationService.listCourseRules(req.user.organizationId, courseId);
   }
 
   @Patch('rules/:ruleId/toggle')
-  toggleRule(@Param('ruleId') ruleId: string, @Body() dto: ToggleRuleDto) {
-    return this.automationService.toggleRule(ruleId, dto.isActive);
+  toggleRule(
+    @Req() req: { user: AuthUser },
+    @Param('ruleId') ruleId: string,
+    @Body() dto: ToggleRuleDto,
+  ) {
+    return this.automationService.toggleRule(req.user.organizationId, ruleId, dto.isActive);
   }
 }

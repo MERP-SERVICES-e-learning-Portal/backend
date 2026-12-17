@@ -1,10 +1,11 @@
 import hashlib
+import hmac
 import json
 import math
 import uuid
 from typing import List, Optional
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from app.config import settings
 from app.db import get_pool
 from app.schemas import (
@@ -19,7 +20,20 @@ from app.schemas import (
     TutorAskResponse,
 )
 
-router = APIRouter(prefix="/ai", tags=["AI Intelligence"])
+def verify_internal_key(x_internal_api_key: Optional[str] = Header(default=None)) -> None:
+    expected = settings.ai_internal_secret
+    if not x_internal_api_key or not hmac.compare_digest(x_internal_api_key, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing internal service key",
+        )
+
+
+router = APIRouter(
+    prefix="/ai",
+    tags=["AI Intelligence"],
+    dependencies=[Depends(verify_internal_key)],
+)
 
 
 async def _embed_text(text: str) -> List[float]:

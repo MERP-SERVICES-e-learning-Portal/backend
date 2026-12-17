@@ -1,0 +1,5 @@
+{
+  "venvPath": "services/ai-service",
+  "venv": ".venv",
+  "extraPaths": ["services/ai-service"]
+}

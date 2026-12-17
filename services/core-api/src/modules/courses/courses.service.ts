@@ -1,15 +1,30 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { CourseStatus, OutboxStatus } from '@prisma/client';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { CourseStatus, OutboxStatus, Role, StorageZone } from '@prisma/client';
+import { buildPaginatedResult } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
+import { S3StorageService } from '../../common/storage/s3-storage.service';
 
 @Injectable()
 export class CoursesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly s3: S3StorageService,
+    private readonly redis: RedisService,
+  ) {}
 
   async createCourse(
     organizationId: string,
     instructorId: string,
-    dto: { title: string; slug: string; description: string; passingScore?: number },
+    dto: {
+      title: string;
+      slug: string;
+      description: string;
+      passingScore?: number;
+      priceCents?: number;
+      currency?: string;
+      category?: string;
+    },
   ) {
     return this.prisma.course.create({
       data: {
@@ -19,9 +34,64 @@ export class CoursesService {
         slug: dto.slug,
         description: dto.description,
         passingScore: dto.passingScore ?? 70,
+        priceCents: dto.priceCents ?? 0,
+        currency: dto.currency ?? 'USD',
+        category: dto.category ?? 'Engineering',
         status: CourseStatus.DRAFT,
       },
     });
+  }
+
+  async updateCourse(
+    organizationId: string,
+    courseId: string,
+    dto: {
+      title?: string;
+      description?: string;
+      passingScore?: number;
+      priceCents?: number;
+      currency?: string;
+      category?: string;
+      version?: number;
+    },
+  ) {
+    const existing = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
+    if (!existing) throw new NotFoundException('Course not found');
+
+    if (dto.version !== undefined) {
+      const updated = await this.prisma.course.updateMany({
+        where: { id: courseId, organizationId, version: dto.version },
+        data: {
+          title: dto.title,
+          description: dto.description,
+          passingScore: dto.passingScore,
+          priceCents: dto.priceCents,
+          currency: dto.currency,
+          category: dto.category,
+          version: { increment: 1 },
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException('Course was modified concurrently; please refresh.');
+      }
+      return this.prisma.course.findUniqueOrThrow({ where: { id: courseId } });
+    }
+
+    const saved = await this.prisma.course.update({
+      where: { id: courseId },
+      data: {
+        title: dto.title,
+        description: dto.description,
+        passingScore: dto.passingScore,
+        priceCents: dto.priceCents,
+        currency: dto.currency,
+        category: dto.category,
+        version: { increment: 1 },
+      },
+    });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+    await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+    return saved;
   }
 
   async addModule(
@@ -64,8 +134,13 @@ export class CoursesService {
   }
 
   /** Registers an uploaded media asset and atomically emits a Transactional Outbox event. */
-  async registerMediaAsset(lessonId: string, s3RawKey: string) {
-    const lesson = await this.prisma.lesson.findUnique({ where: { id: lessonId } });
+  async registerMediaAsset(organizationId: string, lessonId: string, s3RawKey: string) {
+    if (!s3RawKey.startsWith(`raw-media/${organizationId}/`)) {
+      throw new ForbiddenException('Invalid media storage key for organization');
+    }
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { course: { organizationId } } },
+    });
     if (!lesson) throw new NotFoundException('Lesson not found');
 
     return this.prisma.$transaction(async (tx) => {
@@ -87,16 +162,30 @@ export class CoursesService {
     });
   }
 
-  async listPublishedCourses(organizationId: string) {
-    return this.prisma.course.findMany({
-      where: { organizationId, status: CourseStatus.PUBLISHED },
-      include: {
-        modules: {
-          orderBy: { sortOrder: 'asc' },
-          include: { lessons: { orderBy: { sortOrder: 'asc' } } },
-        },
+  async listPublishedCourses(organizationId: string, page = 1, limit = 20) {
+    return this.redis.getOrSetJson(
+      `cache:courses:pub:${organizationId}:${page}:${limit}`,
+      60,
+      async () => {
+        const skip = (page - 1) * limit;
+        const [items, total] = await Promise.all([
+          this.prisma.course.findMany({
+            where: { organizationId, status: CourseStatus.PUBLISHED },
+            include: {
+              modules: {
+                orderBy: { sortOrder: 'asc' },
+                include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+              },
+            },
+            orderBy: { createdAt: 'desc' },
+            skip,
+            take: limit,
+          }),
+          this.prisma.course.count({ where: { organizationId, status: CourseStatus.PUBLISHED } }),
+        ]);
+        return buildPaginatedResult(items, total, page, limit);
       },
-    });
+    );
   }
 
   async getCourseById(organizationId: string, courseId: string) {
@@ -141,25 +230,56 @@ export class CoursesService {
     });
   }
 
-  async createPresignedUpload(lessonId: string, filename: string, contentType: string) {
-    const lesson = await this.prisma.lesson.findUnique({ where: { id: lessonId } });
+  async createPresignedUpload(
+    organizationId: string,
+    ownerUserId: string,
+    lessonId: string,
+    filename: string,
+    contentType: string,
+  ) {
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { course: { organizationId } } },
+    });
     if (!lesson) throw new NotFoundException('Lesson not found');
 
-    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const s3RawKey = `raw/lessons/${lessonId}/${Date.now()}-${safeName}`;
-    const endpoint = process.env.S3_ENDPOINT || 'http://localhost:9000';
-    const bucket = process.env.S3_BUCKET || 'lms-media';
+    const presigned = await this.s3.createPresignedUpload({
+      organizationId,
+      ownerUserId,
+      zone: StorageZone.RAW_MEDIA,
+      filename,
+      mimeType: contentType,
+    });
 
     return {
-      s3RawKey,
-      bucket,
+      s3RawKey: presigned.objectKey,
+      bucket: presigned.bucket,
       contentType,
-      uploadUrl: `${endpoint}/${bucket}/${s3RawKey}`,
-      expiresInSeconds: 900,
+      uploadUrl: presigned.uploadUrl,
+      expiresInSeconds: presigned.expiresInSeconds,
     };
   }
 
-  async getLessonPlayback(lessonId: string) {
+  async getLessonPlayback(
+    organizationId: string,
+    userId: string,
+    role: Role,
+    lessonId: string,
+  ) {
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { course: { organizationId } } },
+      include: { module: true },
+    });
+    if (!lesson) throw new NotFoundException('Lesson not found');
+
+    if (role === Role.STUDENT && !lesson.isPreview) {
+      const enrolled = await this.prisma.enrollment.findUnique({
+        where: { userId_courseId: { userId, courseId: lesson.module.courseId } },
+      });
+      if (!enrolled) {
+        throw new ForbiddenException('Enrollment required to stream this lesson');
+      }
+    }
+
     const asset = await this.prisma.mediaAsset.findFirst({
       where: { lessonId },
       orderBy: { createdAt: 'desc' },
@@ -168,8 +288,10 @@ export class CoursesService {
     return {
       mediaAssetId: asset.id,
       status: asset.status,
-      hlsManifest: asset.hlsManifest,
-      vttKey: asset.vttKey,
+      hlsManifestUrl: asset.hlsManifest
+        ? await this.s3.createPresignedDownload(asset.hlsManifest, 300)
+        : null,
+      vttUrl: asset.vttKey ? await this.s3.createPresignedDownload(asset.vttKey, 300) : null,
     };
   }
 }

@@ -1,6 +1,6 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ScanStatus, StorageZone } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,7 +13,8 @@ const ZONE_PREFIX: Record<StorageZone, string> = {
 };
 
 @Injectable()
-export class S3StorageService {
+export class S3StorageService implements OnModuleInit {
+  private readonly logger = new Logger(S3StorageService.name);
   private readonly s3: S3Client;
   private readonly bucket: string;
 
@@ -28,6 +29,19 @@ export class S3StorageService {
         secretAccessKey: process.env.S3_SECRET_KEY || 'minioadmin_secret',
       },
     });
+  }
+
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.s3.send(new HeadBucketCommand({ Bucket: this.bucket }));
+    } catch {
+      try {
+        await this.s3.send(new CreateBucketCommand({ Bucket: this.bucket }));
+        this.logger.log(`Created S3 bucket: ${this.bucket}`);
+      } catch (err) {
+        this.logger.warn(`Could not ensure S3 bucket ${this.bucket}: ${String(err)}`);
+      }
+    }
   }
 
   /** Creates a presigned PUT URL and records the object in the relational StorageObject table. */
@@ -79,6 +93,30 @@ export class S3StorageService {
       Key: objectKey,
     });
     return getSignedUrl(this.s3, command, { expiresIn: expiresInSeconds });
+  }
+
+  async uploadRawObject(objectKey: string, body: Buffer, contentType: string): Promise<void> {
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: objectKey,
+        Body: body,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  async deleteRawObject(objectKey: string): Promise<void> {
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: objectKey }));
+  }
+
+  async isHealthy(): Promise<boolean> {
+    try {
+      await this.s3.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Uploads a server-generated buffer (e.g., PDF certificate) to S3 and tracks it in StorageObject. */

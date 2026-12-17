@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
-import { APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { AuditService } from './common/audit/audit.service';
 import { RolesGuard } from './common/guards/auth.guard';
 import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
+import { MailService } from './common/mail/mail.service';
 import { PrismaService } from './common/prisma/prisma.service';
 import { RedisService } from './common/redis/redis.service';
 import { S3StorageService } from './common/storage/s3-storage.service';
@@ -19,6 +20,8 @@ import { OutboxService } from './modules/automation/outbox.service';
 import { CertificatePdfService } from './modules/certificates/certificate-pdf.service';
 import { CertificatesController } from './modules/certificates/certificates.controller';
 import { CertificatesService } from './modules/certificates/certificates.service';
+import { CommerceController } from './modules/commerce/commerce.controller';
+import { CommerceService } from './modules/commerce/commerce.service';
 import { CoursesController } from './modules/courses/courses.controller';
 import { CoursesService } from './modules/courses/courses.service';
 import { EnrollmentsController } from './modules/enrollments/enrollments.controller';
@@ -28,6 +31,11 @@ import { AdminController } from './modules/governance/admin.controller';
 import { GovernanceService } from './modules/governance/governance.service';
 import { SuperAdminController } from './modules/governance/super-admin.controller';
 import { HealthController } from './modules/health/health.controller';
+import { ApiKeysService } from './modules/platform-ops/api-keys.service';
+import { PlatformOpsController } from './modules/platform-ops/platform-ops.controller';
+import { PlatformOpsService } from './modules/platform-ops/platform-ops.service';
+import { PresenceService } from './modules/platform-ops/presence.service';
+import { WebhooksService } from './modules/platform-ops/webhooks.service';
 import { StudentController } from './modules/student/student.controller';
 import { VerificationController } from './modules/verification/verification.controller';
 import { VerificationService } from './modules/verification/verification.service';
@@ -41,6 +49,7 @@ import { VerificationService } from './modules/verification/verification.service
     EnrollmentsController,
     AssessmentsController,
     CertificatesController,
+    CommerceController,
     AutomationController,
     AnalyticsController,
     EventsController,
@@ -48,10 +57,12 @@ import { VerificationService } from './modules/verification/verification.service
     AdminController,
     SuperAdminController,
     StudentController,
+    PlatformOpsController,
   ],
   providers: [
     PrismaService,
     RedisService,
+    MailService,
     S3StorageService,
     AuditService,
     RolesGuard,
@@ -62,10 +73,16 @@ import { VerificationService } from './modules/verification/verification.service
     AssessmentsService,
     CertificatePdfService,
     CertificatesService,
+    CommerceService,
     AutomationService,
     OutboxService,
     VerificationService,
     GovernanceService,
+    PlatformOpsService,
+    WebhooksService,
+    ApiKeysService,
+    PresenceService,
+    { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
   ],
 })

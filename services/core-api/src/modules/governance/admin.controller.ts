@@ -1,8 +1,11 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { GovernanceActionType, Role } from '@prisma/client';
-import { IsOptional, IsString } from 'class-validator';
+import { EmailStatus, EngagementRisk, GovernanceActionType, Role } from '@prisma/client';
+import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
+import { MailService } from '../../common/mail/mail.service';
+import { AutomationService } from '../automation/automation.service';
 import { GovernanceService } from './governance.service';
 
 class ReasonDto {
@@ -11,13 +14,29 @@ class ReasonDto {
   reason?: string;
 }
 
+class AtRiskQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsEnum(EngagementRisk)
+  risk?: EngagementRisk;
+}
+
+class MailLogsQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsEnum(EmailStatus)
+  status?: EmailStatus;
+}
+
 @ApiTags('Admin Portal (Maker)')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly governanceService: GovernanceService) {}
+  constructor(
+    private readonly governanceService: GovernanceService,
+    private readonly automationService: AutomationService,
+    private readonly mailService: MailService,
+  ) {}
 
   @Get('dashboard')
   getDashboard(@Req() req: { user: AuthUser }) {
@@ -25,14 +44,24 @@ export class AdminController {
   }
 
   @Get('courses')
-  listOrgCourses(@Req() req: { user: AuthUser }) {
-    return this.governanceService.listOrgCourses(req.user.organizationId);
+  listOrgCourses(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listOrgCourses(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+      query.q,
+    );
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('students')
-  listStudents(@Req() req: { user: AuthUser }) {
-    return this.governanceService.listStudents(req.user.organizationId);
+  listStudents(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listStudents(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+      query.q,
+    );
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
@@ -43,8 +72,67 @@ export class AdminController {
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('certificates')
-  listCertificates(@Req() req: { user: AuthUser }) {
-    return this.governanceService.listCertificates(req.user.organizationId);
+  listCertificates(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listCertificates(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+    );
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('mail-logs')
+  listMailLogs(@Req() req: { user: AuthUser }, @Query() query: MailLogsQueryDto) {
+    return this.governanceService.listMailLogs(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+      query.q,
+      query.status,
+    );
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('mail-logs/health')
+  getMailTransportHealth() {
+    return this.mailService.getTransportHealth();
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Post('mail-logs/:logId/retry')
+  retryMailLog(@Req() req: { user: AuthUser }, @Param('logId') logId: string) {
+    return this.automationService.retryFailedEmailLog(req.user.organizationId, logId);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('engagement/summary')
+  getEngagementSummary(@Req() req: { user: AuthUser }) {
+    return this.governanceService.getEngagementSummary(req.user.organizationId);
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Post('engagement/scan')
+  async runEngagementScan() {
+    const nudged = await this.automationService.runScheduledAutomations();
+    return { nudged };
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('engagement/at-risk')
+  listAtRisk(@Req() req: { user: AuthUser }, @Query() query: AtRiskQueryDto) {
+    return this.governanceService.listAtRiskEnrollments(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+      query.q,
+      query.risk,
+    );
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Post('engagement/:enrollmentId/nudge')
+  nudgeLearner(@Req() req: { user: AuthUser }, @Param('enrollmentId') enrollmentId: string) {
+    return this.automationService.sendManualPriorityNudge(req.user.organizationId, enrollmentId);
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
@@ -79,6 +167,22 @@ export class AdminController {
       organizationId: req.user.organizationId,
       makerId: req.user.sub,
       actionType: GovernanceActionType.PUBLISH_COURSE,
+      targetResourceId: courseId,
+      payloadJson: { courseId },
+      reason: dto.reason,
+    });
+  }
+
+  @Post('courses/:courseId/request-archive')
+  requestArchiveCourse(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.governanceService.createApprovalRequest({
+      organizationId: req.user.organizationId,
+      makerId: req.user.sub,
+      actionType: GovernanceActionType.ARCHIVE_COURSE,
       targetResourceId: courseId,
       payloadJson: { courseId },
       reason: dto.reason,

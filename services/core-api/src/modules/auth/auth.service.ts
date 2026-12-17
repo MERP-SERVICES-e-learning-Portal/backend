@@ -1,4 +1,12 @@
-import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   ApprovalStatus,
@@ -8,7 +16,7 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 
@@ -51,6 +59,11 @@ export class AuthService {
 
     const assignedRole = input.role || Role.STUDENT;
     const isPortalApplicant = assignedRole === Role.INSTRUCTOR || assignedRole === Role.ORG_ADMIN;
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(input.password)) {
+      throw new BadRequestException(
+        'Password must be at least 8 characters and include uppercase, lowercase, number, and special character.',
+      );
+    }
     const passwordHash = await bcrypt.hash(input.password, 12);
 
     const user = await this.prisma.$transaction(async (tx) => {
@@ -112,29 +125,51 @@ export class AuthService {
     return this.issueTokens(user.id, user.email, user.organizationId, user.role);
   }
 
-  async login(email: string, password: string, organizationSlug?: string) {
+  async login(
+    email: string,
+    password: string,
+    organizationSlug?: string,
+    meta?: { ipAddress?: string; userAgent?: string },
+  ) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const lockKey = `auth:lock:${normalizedEmail}`;
+    const failKey = `auth:fail:${normalizedEmail}`;
+
+    if (await this.redis.client.get(lockKey)) {
+      throw new HttpException(
+        'Account temporarily locked due to repeated failed sign-in attempts. Try again in 15 minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     let user = null;
     if (organizationSlug?.trim()) {
       const org = await this.prisma.organization.findUnique({ where: { slug: organizationSlug.trim() } });
       if (!org) throw new UnauthorizedException('Invalid credentials');
       user = await this.prisma.user.findUnique({
-        where: { organizationId_email: { organizationId: org.id, email } },
+        where: { organizationId_email: { organizationId: org.id, email: normalizedEmail } },
       });
     } else {
       user = await this.prisma.user.findFirst({
-        where: { email, isActive: true },
+        where: { email: normalizedEmail, isActive: true },
         orderBy: { createdAt: 'asc' },
       });
     }
 
     if (!user || !user.isActive || !(await bcrypt.compare(password, user.passwordHash))) {
+      const fails = await this.redis.client.incr(failKey);
+      if (fails === 1) await this.redis.client.expire(failKey, 900);
+      if (fails >= 5) {
+        await this.redis.client.set(lockKey, '1', 'EX', 900);
+      }
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    return this.issueTokens(user.id, user.email, user.organizationId, user.role);
+    await this.redis.client.del(failKey);
+    return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
   }
 
-  async refresh(refreshToken: string) {
+  async refresh(refreshToken: string, meta?: { ipAddress?: string; userAgent?: string }) {
     try {
       const payload = await this.jwtService.verifyAsync<{
         sub: string;
@@ -151,8 +186,15 @@ export class AuthService {
         throw new UnauthorizedException('Invalid refresh token');
       }
 
-      // Rotate: revoke previous refresh token JTI
       if (payload.jti) {
+        const tokenHash = createHash('sha256').update(payload.jti).digest('hex');
+        const session = await this.prisma.userSession.findUnique({ where: { tokenHash } });
+        if (session?.revokedAt) {
+          throw new UnauthorizedException('Session has been revoked');
+        }
+        await this.prisma.userSession
+          .updateMany({ where: { tokenHash }, data: { revokedAt: new Date() } })
+          .catch(() => undefined);
         await this.redis.revokeToken(payload.jti, 7 * 24 * 3600);
       }
 
@@ -161,7 +203,7 @@ export class AuthService {
         throw new UnauthorizedException('Account inactive');
       }
 
-      return this.issueTokens(user.id, user.email, user.organizationId, user.role);
+      return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
     } catch {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
@@ -203,9 +245,52 @@ export class AuthService {
     return { changed: true };
   }
 
-  async logout(jti: string): Promise<{ revoked: boolean }> {
+  async logout(jti: string, refreshToken?: string): Promise<{ revoked: boolean }> {
     await this.redis.revokeToken(jti, 900);
+    if (refreshToken) {
+      try {
+        const payload = await this.jwtService.verifyAsync<{ jti?: string }>(refreshToken, {
+          secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
+        });
+        if (payload.jti) {
+          await this.redis.revokeToken(payload.jti, 7 * 24 * 3600);
+        }
+      } catch {
+        // ignore expired/invalid refresh token on logout
+      }
+    }
     return { revoked: true };
+  }
+
+  async listSessions(userId: string) {
+    return this.prisma.userSession.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: {
+        id: true,
+        ipAddress: true,
+        userAgent: true,
+        lastActiveAt: true,
+        expiresAt: true,
+        createdAt: true,
+      },
+      orderBy: { lastActiveAt: 'desc' },
+    });
+  }
+
+  async revokeSession(userId: string, sessionId: string) {
+    const res = await this.prisma.userSession.updateMany({
+      where: { id: sessionId, userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return { revoked: res.count > 0 };
+  }
+
+  async revokeAllSessions(userId: string) {
+    const res = await this.prisma.userSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return { revokedCount: res.count };
   }
 
   private async issueTokens(
@@ -213,6 +298,7 @@ export class AuthService {
     email: string,
     organizationId: string,
     role: Role,
+    meta?: { ipAddress?: string; userAgent?: string },
   ) {
     const jti = randomUUID();
     const payload = { sub, email, organizationId, role, jti };
@@ -227,6 +313,20 @@ export class AuthService {
         expiresIn: process.env.JWT_REFRESH_TTL || '7d',
       },
     );
+
+    const tokenHash = createHash('sha256').update(jti).digest('hex');
+    await this.prisma.userSession
+      .create({
+        data: {
+          userId: sub,
+          tokenHash,
+          ipAddress: meta?.ipAddress,
+          userAgent: meta?.userAgent?.slice(0, 255),
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      })
+      .catch(() => undefined);
+
     return { accessToken, refreshToken };
   }
 }

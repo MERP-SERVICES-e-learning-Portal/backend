@@ -18,53 +18,152 @@ let EnrollmentsService = class EnrollmentsService {
     constructor(prisma) {
         this.prisma = prisma;
     }
-    async enroll(userId, courseId) {
+    async enroll(organizationId, userId, courseId) {
+        const course = await this.prisma.course.findFirst({
+            where: { id: courseId, organizationId, status: client_1.CourseStatus.PUBLISHED },
+        });
+        if (!course) {
+            throw new common_1.NotFoundException('Published course not found in this organization');
+        }
+        if (course.priceCents > 0) {
+            const paidOrder = await this.prisma.order.findFirst({
+                where: { organizationId, userId, courseId, status: client_1.OrderStatus.PAID },
+            });
+            if (!paidOrder) {
+                throw new common_1.ForbiddenException('Payment required before enrolling in this paid course');
+            }
+        }
         return this.prisma.enrollment.upsert({
             where: { userId_courseId: { userId, courseId } },
             update: {},
             create: { userId, courseId, status: client_1.EnrollmentStatus.ENROLLED },
         });
     }
-    async recordProgress(enrollmentId, lessonId, watchedSeconds) {
-        const enrollment = await this.prisma.enrollment.findUnique({
-            where: { id: enrollmentId },
-            include: { course: { include: { modules: { include: { lessons: true } } } } },
+    async listMyEnrollments(userId) {
+        return this.prisma.enrollment.findMany({
+            where: { userId },
+            include: {
+                course: { select: { id: true, title: true, slug: true, description: true } },
+                certificate: { select: { verificationHash: true, issuedAt: true } },
+            },
+            orderBy: { lastActivityAt: 'desc' },
+        });
+    }
+    async getEnrollmentDetail(userId, enrollmentId) {
+        const enrollment = await this.prisma.enrollment.findFirst({
+            where: { id: enrollmentId, userId },
+            include: {
+                course: {
+                    include: {
+                        modules: {
+                            orderBy: { sortOrder: 'asc' },
+                            include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+                        },
+                    },
+                },
+                lessonProgress: true,
+                certificate: true,
+            },
         });
         if (!enrollment)
             throw new common_1.NotFoundException('Enrollment not found');
-        const lesson = enrollment.course.modules
-            .flatMap((m) => m.lessons)
-            .find((l) => l.id === lessonId);
-        if (!lesson)
+        const daysSinceEnroll = Math.floor((Date.now() - enrollment.enrolledAt.getTime()) / (1000 * 60 * 60 * 24));
+        const modulesWithDrip = enrollment.course.modules.map((mod) => ({
+            ...mod,
+            isUnlocked: daysSinceEnroll >= mod.unlockAfter,
+            unlocksInDays: Math.max(0, mod.unlockAfter - daysSinceEnroll),
+        }));
+        return {
+            ...enrollment,
+            course: { ...enrollment.course, modules: modulesWithDrip },
+        };
+    }
+    async recordProgress(userId, enrollmentId, lessonId, watchedSeconds) {
+        const enrollment = await this.prisma.enrollment.findFirst({
+            where: { id: enrollmentId, userId },
+            include: {
+                course: {
+                    include: {
+                        modules: {
+                            include: {
+                                lessons: { include: { assessments: { select: { id: true } } } },
+                            },
+                        },
+                    },
+                },
+            },
+        });
+        if (!enrollment)
+            throw new common_1.NotFoundException('Enrollment not found');
+        let targetModule;
+        let targetLesson;
+        for (const mod of enrollment.course.modules) {
+            const found = mod.lessons.find((l) => l.id === lessonId);
+            if (found) {
+                targetModule = mod;
+                targetLesson = found;
+                break;
+            }
+        }
+        if (!targetLesson || !targetModule) {
             throw new common_1.NotFoundException('Lesson does not belong to enrolled course');
-        const isLessonDone = lesson.durationSeconds === 0 || watchedSeconds >= Math.floor(lesson.durationSeconds * 0.9);
+        }
+        const daysSinceEnroll = Math.floor((Date.now() - enrollment.enrolledAt.getTime()) / (1000 * 60 * 60 * 24));
+        if (daysSinceEnroll < targetModule.unlockAfter) {
+            throw new common_1.ForbiddenException(`Module is locked. Unlocks in ${targetModule.unlockAfter - daysSinceEnroll} day(s).`);
+        }
         return this.prisma.$transaction(async (tx) => {
+            const existing = await tx.lessonProgress.findUnique({
+                where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
+            });
+            const prevWatched = existing?.watchedSeconds ?? 0;
+            const clampedWatched = Math.max(prevWatched, Math.min(watchedSeconds, prevWatched + 120));
+            const isLessonDone = Boolean(existing?.isCompleted) ||
+                targetLesson.durationSeconds === 0 ||
+                clampedWatched >= Math.floor(targetLesson.durationSeconds * 0.9);
             const progress = await tx.lessonProgress.upsert({
                 where: { enrollmentId_lessonId: { enrollmentId, lessonId } },
                 update: {
-                    watchedSeconds: { set: watchedSeconds },
-                    isCompleted: isLessonDone ? true : undefined,
-                    completedAt: isLessonDone ? new Date() : undefined,
+                    watchedSeconds: clampedWatched,
+                    isCompleted: isLessonDone,
+                    completedAt: isLessonDone ? existing?.completedAt ?? new Date() : null,
                 },
                 create: {
                     enrollmentId,
                     lessonId,
-                    watchedSeconds,
+                    watchedSeconds: clampedWatched,
                     isCompleted: isLessonDone,
                     completedAt: isLessonDone ? new Date() : null,
                 },
             });
-            const totalLessons = enrollment.course.modules.reduce((acc, m) => acc + m.lessons.length, 0);
+            const allLessons = enrollment.course.modules.flatMap((m) => m.lessons);
+            const totalLessons = allLessons.length;
             const completedCount = await tx.lessonProgress.count({
                 where: { enrollmentId, isCompleted: true },
             });
+            const requiredAssessmentIds = allLessons.flatMap((l) => l.assessments.map((a) => a.id));
+            let allAssessmentsPassed = true;
+            if (requiredAssessmentIds.length > 0) {
+                const passedSubmissions = await tx.submission.findMany({
+                    where: {
+                        enrollmentId,
+                        assessmentId: { in: requiredAssessmentIds },
+                        grade: { is: { passed: true } },
+                    },
+                    select: { assessmentId: true },
+                    distinct: ['assessmentId'],
+                });
+                allAssessmentsPassed = passedSubmissions.length >= requiredAssessmentIds.length;
+            }
             const progressPct = totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
-            const isCourseCompleted = totalLessons > 0 && completedCount >= totalLessons;
+            const isCourseCompleted = totalLessons > 0 && completedCount >= totalLessons && allAssessmentsPassed;
             await tx.enrollment.update({
                 where: { id: enrollmentId },
                 data: {
                     progressPct,
                     lastActivityAt: new Date(),
+                    engagementTier: 0,
+                    engagementRisk: client_1.EngagementRisk.HEALTHY,
                     status: isCourseCompleted ? client_1.EnrollmentStatus.COMPLETED : client_1.EnrollmentStatus.IN_PROGRESS,
                     completedAt: isCourseCompleted && !enrollment.completedAt ? new Date() : enrollment.completedAt,
                 },
@@ -75,10 +174,34 @@ let EnrollmentsService = class EnrollmentsService {
                         aggregateType: 'Enrollment',
                         aggregateId: enrollmentId,
                         eventType: 'course.completed',
-                        payload: { enrollmentId, userId: enrollment.userId, courseId: enrollment.courseId },
+                        payload: {
+                            enrollmentId,
+                            organizationId: enrollment.course.organizationId,
+                            userId: enrollment.userId,
+                            courseId: enrollment.courseId,
+                        },
                         status: client_1.OutboxStatus.PENDING,
                     },
                 });
+            }
+            else {
+                for (const milestone of [50, 75]) {
+                    if (enrollment.progressPct < milestone && progressPct >= milestone) {
+                        await tx.outboxEvent.create({
+                            data: {
+                                aggregateType: 'Enrollment',
+                                aggregateId: enrollmentId,
+                                eventType: 'enrollment.milestone_reached',
+                                payload: {
+                                    enrollmentId,
+                                    organizationId: enrollment.course.organizationId,
+                                    milestonePct: milestone,
+                                },
+                                status: client_1.OutboxStatus.PENDING,
+                            },
+                        });
+                    }
+                }
             }
             return { progress, progressPct, isCourseCompleted };
         });

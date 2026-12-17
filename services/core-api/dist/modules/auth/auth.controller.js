@@ -18,6 +18,7 @@ const swagger_1 = require("@nestjs/swagger");
 const client_1 = require("@prisma/client");
 const class_validator_1 = require("class-validator");
 const auth_guard_1 = require("../../common/guards/auth.guard");
+const rate_limit_guard_1 = require("../../common/guards/rate-limit.guard");
 const auth_service_1 = require("./auth.service");
 class RegisterDto {
     organizationSlug;
@@ -28,6 +29,7 @@ class RegisterDto {
     role;
 }
 __decorate([
+    (0, class_validator_1.IsOptional)(),
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], RegisterDto.prototype, "organizationSlug", void 0);
@@ -60,6 +62,7 @@ class LoginDto {
     password;
 }
 __decorate([
+    (0, class_validator_1.IsOptional)(),
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], LoginDto.prototype, "organizationSlug", void 0);
@@ -71,6 +74,34 @@ __decorate([
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], LoginDto.prototype, "password", void 0);
+class RefreshDto {
+    refreshToken;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], RefreshDto.prototype, "refreshToken", void 0);
+class UpdateProfileDto {
+    fullName;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MinLength)(2),
+    __metadata("design:type", String)
+], UpdateProfileDto.prototype, "fullName", void 0);
+class ChangePasswordDto {
+    currentPassword;
+    newPassword;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], ChangePasswordDto.prototype, "currentPassword", void 0);
+__decorate([
+    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MinLength)(8),
+    __metadata("design:type", String)
+], ChangePasswordDto.prototype, "newPassword", void 0);
 let AuthController = class AuthController {
     authService;
     constructor(authService) {
@@ -79,15 +110,45 @@ let AuthController = class AuthController {
     register(dto) {
         return this.authService.register(dto);
     }
-    login(dto) {
-        return this.authService.login(dto.organizationSlug, dto.email, dto.password);
+    login(dto, req) {
+        const ua = req.headers?.['user-agent'];
+        return this.authService.login(dto.email, dto.password, dto.organizationSlug, {
+            ipAddress: req.ip,
+            userAgent: Array.isArray(ua) ? ua[0] : ua,
+        });
     }
-    logout(req) {
-        return this.authService.logout(req.user.jti);
+    refresh(dto, req) {
+        const ua = req.headers?.['user-agent'];
+        return this.authService.refresh(dto.refreshToken, {
+            ipAddress: req.ip,
+            userAgent: Array.isArray(ua) ? ua[0] : ua,
+        });
+    }
+    me(req) {
+        return this.authService.getProfile(req.user.sub);
+    }
+    updateMe(req, dto) {
+        return this.authService.updateProfile(req.user.sub, dto.fullName);
+    }
+    changePassword(req, dto) {
+        return this.authService.changePassword(req.user.sub, dto.currentPassword, dto.newPassword);
+    }
+    listSessions(req) {
+        return this.authService.listSessions(req.user.sub);
+    }
+    revokeSession(req, sessionId) {
+        return this.authService.revokeSession(req.user.sub, sessionId);
+    }
+    revokeAllSessions(req) {
+        return this.authService.revokeAllSessions(req.user.sub);
+    }
+    logout(req, body) {
+        return this.authService.logout(req.user.jti, body?.refreshToken);
     }
 };
 exports.AuthController = AuthController;
 __decorate([
+    (0, rate_limit_guard_1.RateLimit)(10, 60),
     (0, common_1.Post)('register'),
     __param(0, (0, common_1.Body)()),
     __metadata("design:type", Function),
@@ -95,23 +156,93 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], AuthController.prototype, "register", null);
 __decorate([
+    (0, rate_limit_guard_1.RateLimit)(10, 60),
     (0, common_1.Post)('login'),
     __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [LoginDto]),
+    __metadata("design:paramtypes", [LoginDto, Object]),
     __metadata("design:returntype", void 0)
 ], AuthController.prototype, "login", null);
+__decorate([
+    (0, rate_limit_guard_1.RateLimit)(20, 60),
+    (0, common_1.Post)('refresh'),
+    __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [RefreshDto, Object]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "refresh", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Get)('me'),
+    __param(0, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "me", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Patch)('me'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, UpdateProfileDto]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "updateMe", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Post)('change-password'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, ChangePasswordDto]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "changePassword", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Get)('sessions'),
+    __param(0, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "listSessions", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Delete)('sessions/:sessionId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('sessionId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "revokeSession", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Post)('sessions/revoke-all'),
+    __param(0, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "revokeAllSessions", null);
 __decorate([
     (0, swagger_1.ApiBearerAuth)(),
     (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
     (0, common_1.Post)('logout'),
     __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Body)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [Object, Object]),
     __metadata("design:returntype", void 0)
 ], AuthController.prototype, "logout", null);
 exports.AuthController = AuthController = __decorate([
     (0, swagger_1.ApiTags)('Auth'),
+    (0, common_1.UseGuards)(rate_limit_guard_1.RateLimitGuard),
     (0, common_1.Controller)('auth'),
     __metadata("design:paramtypes", [auth_service_1.AuthService])
 ], AuthController);

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { OutboxStatus, StorageZone, VerificationStatus } from '@prisma/client';
 import { createHash, randomInt } from 'crypto';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
@@ -11,13 +12,14 @@ export class VerificationService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly s3: S3StorageService,
+    private readonly mail: MailService,
   ) {}
 
   private hashOtp(otp: string): string {
     return createHash('sha256').update(otp).digest('hex');
   }
 
-  async requestEmailOtp(userId: string, email: string) {
+  async requestEmailOtp(organizationId: string, userId: string, email: string) {
     const otp = String(randomInt(100000, 999999));
     const otpKey = `otp:email:${userId}`;
     const attemptsKey = `otp:email:attempts:${userId}`;
@@ -30,10 +32,12 @@ export class VerificationService {
         aggregateType: 'User',
         aggregateId: userId,
         eventType: 'verification.email_otp_requested',
-        payload: { userId, email, expiresInSeconds: 600 },
+        payload: { userId, organizationId, email, expiresInSeconds: 600 },
         status: OutboxStatus.PENDING,
       },
     });
+
+    await this.mail.sendOtpEmail(email, otp, 10, organizationId, userId);
 
     return { sent: true, expiresInSeconds: 600 };
   }
@@ -76,9 +80,13 @@ export class VerificationService {
   }
 
   async submitIdentityKyc(
+    organizationId: string,
     userId: string,
     dto: { documentType: string; documentNumber: string; s3DocumentKey: string },
   ) {
+    if (!dto.s3DocumentKey.startsWith(`kyc-private/${organizationId}/${userId}/`)) {
+      throw new BadRequestException('Invalid KYC document storage key');
+    }
     return this.prisma.$transaction(async (tx) => {
       const verification = await tx.userVerification.create({
         data: {

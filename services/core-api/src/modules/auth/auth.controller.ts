@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
@@ -76,14 +76,28 @@ export class AuthController {
 
   @RateLimit(10, 60)
   @Post('login')
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto.email, dto.password, dto.organizationSlug);
+  login(
+    @Body() dto: LoginDto,
+    @Req() req: { ip?: string; headers?: Record<string, string | string[] | undefined> },
+  ) {
+    const ua = req.headers?.['user-agent'];
+    return this.authService.login(dto.email, dto.password, dto.organizationSlug, {
+      ipAddress: req.ip,
+      userAgent: Array.isArray(ua) ? ua[0] : ua,
+    });
   }
 
   @RateLimit(20, 60)
   @Post('refresh')
-  refresh(@Body() dto: RefreshDto) {
-    return this.authService.refresh(dto.refreshToken);
+  refresh(
+    @Body() dto: RefreshDto,
+    @Req() req: { ip?: string; headers?: Record<string, string | string[] | undefined> },
+  ) {
+    const ua = req.headers?.['user-agent'];
+    return this.authService.refresh(dto.refreshToken, {
+      ipAddress: req.ip,
+      userAgent: Array.isArray(ua) ? ua[0] : ua,
+    });
   }
 
   @ApiBearerAuth()
@@ -109,8 +123,29 @@ export class AuthController {
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
+  @Get('sessions')
+  listSessions(@Req() req: { user: AuthUser }) {
+    return this.authService.listSessions(req.user.sub);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Delete('sessions/:sessionId')
+  revokeSession(@Req() req: { user: AuthUser }, @Param('sessionId') sessionId: string) {
+    return this.authService.revokeSession(req.user.sub, sessionId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('sessions/revoke-all')
+  revokeAllSessions(@Req() req: { user: AuthUser }) {
+    return this.authService.revokeAllSessions(req.user.sub);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
   @Post('logout')
-  logout(@Req() req: { user: AuthUser }) {
-    return this.authService.logout(req.user.jti);
+  logout(@Req() req: { user: AuthUser }, @Body() body?: { refreshToken?: string }) {
+    return this.authService.logout(req.user.jti, body?.refreshToken);
   }
 }

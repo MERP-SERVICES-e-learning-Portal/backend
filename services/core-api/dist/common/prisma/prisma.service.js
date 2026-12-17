@@ -12,9 +12,16 @@ const client_1 = require("@prisma/client");
 let PrismaService = class PrismaService extends client_1.PrismaClient {
     async onModuleInit() {
         await this.$connect();
+        await this.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS idx_transcript_embedding ON "TranscriptChunk" USING hnsw (embedding vector_cosine_ops)').catch(() => undefined);
     }
     async onModuleDestroy() {
         await this.$disconnect();
+    }
+    async withTenant(organizationId, fn) {
+        return this.$transaction(async (tx) => {
+            await tx.$executeRaw `SELECT set_config('app.current_org_id', ${organizationId}, true)`;
+            return fn(tx);
+        });
     }
     async isHealthy() {
         try {

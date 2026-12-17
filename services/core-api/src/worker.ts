@@ -2,10 +2,13 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Job, Worker } from 'bullmq';
 import { AppModule } from './app.module';
+import { MailService, type MailJobPayload } from './common/mail/mail.service';
 import { QUEUE_NAMES, RedisService } from './common/redis/redis.service';
 import { AutomationService } from './modules/automation/automation.service';
 import { OutboxService } from './modules/automation/outbox.service';
 import { CertificatesService } from './modules/certificates/certificates.service';
+import { PlatformOpsService } from './modules/platform-ops/platform-ops.service';
+import { WebhooksService } from './modules/platform-ops/webhooks.service';
 
 const logger = new Logger('LMSWorker');
 
@@ -14,7 +17,10 @@ async function startWorkers() {
   const outboxService = app.get(OutboxService);
   const automationService = app.get(AutomationService);
   const certificatesService = app.get(CertificatesService);
+  const mailService = app.get(MailService);
   const redisService = app.get(RedisService);
+  const platformOpsService = app.get(PlatformOpsService);
+  const webhooksService = app.get(WebhooksService);
 
   const connection = {
     host: process.env.REDIS_HOST || 'localhost',
@@ -35,6 +41,20 @@ async function startWorkers() {
       logger.error(`Scheduled automation error: ${String(err)}`);
     });
   }, 60000);
+
+  // 1c. Automated Daily S3 Database Backup (checks every 6h; runs if >= 20h since last backup)
+  setInterval(() => {
+    platformOpsService
+      .getSystemTelemetry()
+      .then((t) => {
+        const last = t.lastBackupAt ? new Date(t.lastBackupAt).getTime() : 0;
+        if (Date.now() - last >= 20 * 3600_000) {
+          return platformOpsService.runDatabaseBackup('SCHEDULED');
+        }
+        return undefined;
+      })
+      .catch((err) => logger.warn(`Scheduled backup check skipped: ${String(err)}`));
+  }, 6 * 3600_000);
 
   // 2. Media Pipeline Worker (HLS + VTT Captions)
   const mediaWorker = new Worker(
@@ -61,13 +81,31 @@ async function startWorkers() {
     { connection, concurrency: 5 },
   );
 
-  // 4. Automation & AI Orchestration Worker
+  // 4. Smart Mail Delivery Worker (SMTP / Mailpit / SES)
+  const mailWorker = new Worker(
+    QUEUE_NAMES.MAIL,
+    async (job: Job<MailJobPayload>) => {
+      await mailService.deliverQueuedEmail(job.data);
+    },
+    { connection, concurrency: 10 },
+  );
+
+  // 5. Automation & AI Orchestration Worker
   const automationWorker = new Worker(
     QUEUE_NAMES.AUTOMATION,
     async (job: Job<Record<string, unknown>>) => {
       logger.log(`Processing automation event=${job.name} job=${job.id}`);
       if (job.name === 'submission.ai_grade_requested' && typeof job.data.submissionId === 'string') {
         await automationService.gradeSubmissionWithAi(job.data.submissionId);
+      } else if (
+        job.name === 'enrollment.milestone_reached' &&
+        typeof job.data.enrollmentId === 'string' &&
+        typeof job.data.milestonePct === 'number'
+      ) {
+        await automationService.sendMilestoneEncouragement(
+          job.data.enrollmentId,
+          job.data.milestonePct,
+        );
       } else if (typeof job.data.courseId === 'string') {
         await automationService.evaluateCourseRules(job.data.courseId, job.name, job.data);
       }
@@ -75,8 +113,17 @@ async function startWorkers() {
     { connection, concurrency: 10 },
   );
 
+  // 6. HMAC-Signed Outbound Webhooks Worker
+  const webhookWorker = new Worker(
+    QUEUE_NAMES.WEBHOOKS,
+    async (job: Job<{ deliveryId: string }>) => {
+      await webhooksService.deliverWebhookJob(job.data.deliveryId);
+    },
+    { connection, concurrency: 10 },
+  );
+
   // Route permanently failed jobs to Dead-Letter Queue
-  for (const w of [mediaWorker, certWorker, automationWorker]) {
+  for (const w of [mediaWorker, certWorker, mailWorker, automationWorker, webhookWorker]) {
     w.on('failed', async (job, err) => {
       if (job && job.attemptsMade >= (job.opts.attempts ?? 5)) {
         await redisService.queues[QUEUE_NAMES.DEAD_LETTER].add('dlq', {
