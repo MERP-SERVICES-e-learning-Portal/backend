@@ -28,23 +28,23 @@ export declare class AuthService {
     }>;
     getProfile(userId: string): Promise<{
         id: string;
+        organizationId: string;
         createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        organizationId: string;
-        email: string;
-        fullName: string;
         role: import(".prisma/client").$Enums.Role;
         verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+        email: string;
+        fullName: string;
     }>;
     updateProfile(userId: string, fullName: string): Promise<{
         id: string;
         organizationId: string;
+        role: import(".prisma/client").$Enums.Role;
         email: string;
         fullName: string;
-        role: import(".prisma/client").$Enums.Role;
     }>;
     changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{
         changed: boolean;

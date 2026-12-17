@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   EmailCategory,
   EngagementRisk,
@@ -256,6 +256,8 @@ export class AutomationService {
    */
   async runScheduledAutomations(): Promise<number> {
     const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
     const cooldownCutoff = new Date(Date.now() - 72 * 60 * 60 * 1000);
 
     const inactive = await this.prisma.enrollment.findMany({
@@ -263,6 +265,12 @@ export class AutomationService {
         status: { in: [EnrollmentStatus.ENROLLED, EnrollmentStatus.IN_PROGRESS] },
         lastActivityAt: { lt: threeDaysAgo },
         user: { isActive: true },
+        OR: [
+          { lastNudgedAt: null },
+          { lastNudgedAt: { lt: cooldownCutoff } },
+          { AND: [{ lastActivityAt: { lt: sevenDaysAgo } }, { engagementTier: { lt: 2 } }] },
+          { AND: [{ lastActivityAt: { lt: fourteenDaysAgo } }, { engagementTier: { lt: 3 } }] },
+        ],
       },
       include: {
         user: { select: { id: true, email: true, fullName: true } },
@@ -285,16 +293,16 @@ export class AutomationService {
           select: { assessmentId: true },
         },
       },
-      take: 50,
+      orderBy: { lastActivityAt: 'asc' },
+      take: 200,
     });
 
     let nudged = 0;
     for (const enr of inactive) {
-      const daysInactive = Math.max(
-        3,
-        Math.floor((Date.now() - enr.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24)),
-      );
-      const tier: 1 | 2 | 3 = daysInactive >= 14 ? 3 : daysInactive >= 7 ? 2 : 1;
+      const ctx = this.buildEnrollmentNudgeContext(enr, 3);
+      if (!ctx.nextLesson) continue;
+
+      const tier: 1 | 2 | 3 = ctx.daysInactive >= 14 ? 3 : ctx.daysInactive >= 7 ? 2 : 1;
       const risk =
         tier === 3
           ? EngagementRisk.CRITICAL
@@ -311,30 +319,19 @@ export class AutomationService {
       });
       if (recentNudge && enr.engagementTier >= tier) continue;
 
-      const completedSet = new Set(enr.lessonProgress.map((lp) => lp.lessonId));
-      const passedAssessments = new Set(enr.submissions.map((s) => s.assessmentId));
-      const allLessons = enr.course.modules.flatMap((m) => m.lessons);
-      const nextLesson = allLessons.find((l) => !completedSet.has(l.id)) || allLessons[0];
-      if (!nextLesson) continue;
-
-      const pendingTasks = allLessons
-        .flatMap((l) => l.assessments)
-        .filter((a) => !passedAssessments.has(a.id))
-        .map((a) => a.title);
-
       const tpl = renderEngagementNudgeTemplate({
         learnerName: enr.user.fullName,
         courseTitle: enr.course.title,
         progressPct: enr.progressPct,
-        nextLessonTitle: nextLesson.title,
-        daysInactive,
-        pendingTasks,
+        nextLessonTitle: ctx.nextLesson.title,
+        daysInactive: ctx.daysInactive,
+        pendingTasks: ctx.pendingTasks,
         tier,
       });
 
       await this.prisma.enrollment.update({
         where: { id: enr.id },
-        data: { engagementTier: tier, engagementRisk: risk },
+        data: { engagementTier: tier, engagementRisk: risk, lastNudgedAt: new Date() },
       });
 
       await this.mail.enqueueEmail({
@@ -354,14 +351,14 @@ export class AutomationService {
           learnerName: enr.user.fullName,
           courseTitle: enr.course.title,
           risk,
-          daysInactive,
+          daysInactive: ctx.daysInactive,
         });
       }
 
       await this.evaluateCourseRules(enr.courseId, `enrollment.inactive_tier${tier}`, {
         enrollmentId: enr.id,
         userId: enr.userId,
-        daysInactive,
+        daysInactive: ctx.daysInactive,
       });
       nudged += 1;
     }
@@ -369,12 +366,48 @@ export class AutomationService {
     return nudged;
   }
 
+  private buildEnrollmentNudgeContext(
+    enr: {
+      lastActivityAt: Date;
+      lessonProgress: Array<{ lessonId: string }>;
+      submissions: Array<{ assessmentId: string }>;
+      course: {
+        modules: Array<{
+          lessons: Array<{
+            id: string;
+            title: string;
+            assessments: Array<{ id: string; title: string }>;
+          }>;
+        }>;
+      };
+    },
+    minDays: number,
+  ) {
+    const completedSet = new Set(enr.lessonProgress.map((lp) => lp.lessonId));
+    const passedAssessments = new Set(enr.submissions.map((s) => s.assessmentId));
+    const allLessons = enr.course.modules.flatMap((m) => m.lessons);
+    const nextLesson = allLessons.find((l) => !completedSet.has(l.id)) || allLessons[0];
+    const pendingTasks = allLessons
+      .flatMap((l) => l.assessments)
+      .filter((a) => !passedAssessments.has(a.id))
+      .map((a) => a.title);
+    const daysInactive = Math.max(
+      minDays,
+      Math.floor((Date.now() - enr.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24)),
+    );
+    return { nextLesson, pendingTasks, daysInactive };
+  }
+
   /** Allows an Admin/Instructor to trigger an immediate priority nudge email for a learner. */
-  async sendManualPriorityNudge(organizationId: string, enrollmentId: string) {
+  async sendManualPriorityNudge(
+    organizationId: string,
+    enrollmentId: string,
+    options?: { skipCooldown?: boolean },
+  ) {
     const enr = await this.prisma.enrollment.findFirst({
       where: { id: enrollmentId, course: { organizationId } },
       include: {
-        user: { select: { id: true, email: true, fullName: true } },
+        user: { select: { id: true, email: true, fullName: true, isActive: true } },
         course: {
           include: {
             modules: {
@@ -396,29 +429,33 @@ export class AutomationService {
       },
     });
     if (!enr) throw new NotFoundException('Enrollment not found');
+    if (!enr.user.isActive) throw new BadRequestException('Learner account is inactive');
+    if (enr.status === EnrollmentStatus.COMPLETED) {
+      throw new BadRequestException('Learner has already completed this course');
+    }
+    if (
+      !options?.skipCooldown &&
+      enr.lastNudgedAt &&
+      Date.now() - enr.lastNudgedAt.getTime() < 5 * 60 * 1000
+    ) {
+      throw new BadRequestException('Learner was already nudged within the last 5 minutes');
+    }
 
-    const completedSet = new Set(enr.lessonProgress.map((lp) => lp.lessonId));
-    const passedAssessments = new Set(enr.submissions.map((s) => s.assessmentId));
-    const allLessons = enr.course.modules.flatMap((m) => m.lessons);
-    const nextLesson = allLessons.find((l) => !completedSet.has(l.id)) || allLessons[0];
-    const pendingTasks = allLessons
-      .flatMap((l) => l.assessments)
-      .filter((a) => !passedAssessments.has(a.id))
-      .map((a) => a.title);
-
-    const daysInactive = Math.max(
-      1,
-      Math.floor((Date.now() - enr.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24)),
-    );
+    const ctx = this.buildEnrollmentNudgeContext(enr, 1);
 
     const tpl = renderEngagementNudgeTemplate({
       learnerName: enr.user.fullName,
       courseTitle: enr.course.title,
       progressPct: enr.progressPct,
-      nextLessonTitle: nextLesson?.title || enr.course.title,
-      daysInactive,
-      pendingTasks,
+      nextLessonTitle: ctx.nextLesson?.title || enr.course.title,
+      daysInactive: ctx.daysInactive,
+      pendingTasks: ctx.pendingTasks,
       tier: 3,
+    });
+
+    await this.prisma.enrollment.update({
+      where: { id: enr.id },
+      data: { lastNudgedAt: new Date() },
     });
 
     const logId = await this.mail.enqueueEmail({
@@ -432,6 +469,68 @@ export class AutomationService {
     });
 
     return { queued: true, logId };
+  }
+
+  /** Requeues a failed non-OTP email delivery by regenerating its template from live enrollment state. */
+  async retryFailedEmailLog(organizationId: string, logId: string) {
+    const log = await this.mail.getRetryableFailedLog(organizationId, logId);
+    if (!log.enrollmentId) {
+      throw new BadRequestException('Only enrollment-linked email logs can be retried automatically');
+    }
+    if (log.category === EmailCategory.ENGAGEMENT_NUDGE) {
+      return this.sendManualPriorityNudge(organizationId, log.enrollmentId, { skipCooldown: true });
+    }
+    if (log.category === EmailCategory.MILESTONE_ENCOURAGEMENT) {
+      const pct = Number(log.templateKey.split('.')[1] || 50);
+      const enr = await this.prisma.enrollment.findUnique({
+        where: { id: log.enrollmentId },
+        include: {
+          user: { select: { id: true, email: true, fullName: true } },
+          course: { select: { organizationId: true, title: true } },
+        },
+      });
+      if (!enr) throw new NotFoundException('Enrollment not found');
+      const tpl = renderMilestoneTemplate({
+        learnerName: enr.user.fullName,
+        courseTitle: enr.course.title,
+        milestonePct: Number.isFinite(pct) ? pct : 50,
+      });
+      const retryLogId = await this.mail.enqueueEmail({
+        organizationId,
+        userId: enr.userId,
+        enrollmentId: enr.id,
+        toEmail: enr.user.email,
+        category: EmailCategory.MILESTONE_ENCOURAGEMENT,
+        templateKey: `${log.templateKey}.retry`,
+        ...tpl,
+      });
+      return { queued: true, logId: retryLogId };
+    }
+    if (log.category === EmailCategory.CERTIFICATE) {
+      const cert = await this.prisma.certificate.findUnique({
+        where: { enrollmentId: log.enrollmentId },
+        include: {
+          enrollment: {
+            include: {
+              user: { select: { id: true, email: true, fullName: true } },
+              course: { select: { title: true } },
+            },
+          },
+        },
+      });
+      if (!cert) throw new NotFoundException('Certificate not found');
+      await this.mail.sendCertificateEmail(
+        cert.enrollment.user.email,
+        cert.enrollment.user.fullName,
+        cert.enrollment.course.title,
+        cert.verificationHash,
+        organizationId,
+        cert.enrollment.userId,
+        cert.enrollmentId,
+      );
+      return { queued: true };
+    }
+    throw new BadRequestException(`Retry is not supported for category ${log.category}`);
   }
 
   /** Sends a personalized milestone encouragement email (50% / 75%) once per enrollment milestone. */

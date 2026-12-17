@@ -21,8 +21,8 @@ export declare class EnrollmentsController {
         } | null;
     } & {
         id: string;
-        status: import(".prisma/client").$Enums.EnrollmentStatus;
         userId: string;
+        status: import(".prisma/client").$Enums.EnrollmentStatus;
         courseId: string;
         progressPct: number;
         engagementTier: number;
@@ -30,6 +30,7 @@ export declare class EnrollmentsController {
         enrolledAt: Date;
         completedAt: Date | null;
         lastActivityAt: Date;
+        lastNudgedAt: Date | null;
     })[]>;
     getDetail(req: {
         user: AuthUser;
@@ -41,8 +42,8 @@ export declare class EnrollmentsController {
                 lessons: {
                     id: string;
                     createdAt: Date;
-                    title: string;
                     updatedAt: Date;
+                    title: string;
                     sortOrder: number;
                     moduleId: string;
                     durationSeconds: number;
@@ -50,18 +51,18 @@ export declare class EnrollmentsController {
                 }[];
                 id: string;
                 createdAt: Date;
-                title: string;
                 updatedAt: Date;
-                courseId: string;
+                title: string;
                 sortOrder: number;
+                courseId: string;
                 unlockAfter: number;
             }[];
-            version: number;
             id: string;
+            organizationId: string;
             category: string;
             status: import(".prisma/client").$Enums.CourseStatus;
             createdAt: Date;
-            organizationId: string;
+            updatedAt: Date;
             instructorId: string;
             title: string;
             slug: string;
@@ -69,8 +70,15 @@ export declare class EnrollmentsController {
             passingScore: number;
             priceCents: number;
             currency: string;
-            updatedAt: Date;
+            version: number;
         };
+        certificate: {
+            id: string;
+            enrollmentId: string;
+            verificationHash: string;
+            pdfS3Key: string;
+            issuedAt: Date;
+        } | null;
         lessonProgress: {
             id: string;
             enrollmentId: string;
@@ -80,16 +88,9 @@ export declare class EnrollmentsController {
             lessonId: string;
             watchedSeconds: number;
         }[];
-        certificate: {
-            id: string;
-            enrollmentId: string;
-            verificationHash: string;
-            pdfS3Key: string;
-            issuedAt: Date;
-        } | null;
         id: string;
-        status: import(".prisma/client").$Enums.EnrollmentStatus;
         userId: string;
+        status: import(".prisma/client").$Enums.EnrollmentStatus;
         courseId: string;
         progressPct: number;
         engagementTier: number;
@@ -97,13 +98,14 @@ export declare class EnrollmentsController {
         enrolledAt: Date;
         completedAt: Date | null;
         lastActivityAt: Date;
+        lastNudgedAt: Date | null;
     }>;
     enroll(req: {
         user: AuthUser;
     }, courseId: string): Promise<{
         id: string;
-        status: import(".prisma/client").$Enums.EnrollmentStatus;
         userId: string;
+        status: import(".prisma/client").$Enums.EnrollmentStatus;
         courseId: string;
         progressPct: number;
         engagementTier: number;
@@ -111,6 +113,7 @@ export declare class EnrollmentsController {
         enrolledAt: Date;
         completedAt: Date | null;
         lastActivityAt: Date;
+        lastNudgedAt: Date | null;
     }>;
     heartbeat(req: {
         user: AuthUser;

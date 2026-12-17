@@ -27,9 +27,9 @@ export declare class AssessmentsService {
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: Prisma.JsonValue | null;
@@ -45,9 +45,9 @@ export declare class AssessmentsService {
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: Prisma.JsonValue | null;
@@ -61,8 +61,8 @@ export declare class AssessmentsService {
             };
         } & {
             id: string;
-            status: import(".prisma/client").$Enums.EnrollmentStatus;
             userId: string;
+            status: import(".prisma/client").$Enums.EnrollmentStatus;
             courseId: string;
             progressPct: number;
             engagementTier: number;
@@ -70,6 +70,7 @@ export declare class AssessmentsService {
             enrolledAt: Date;
             completedAt: Date | null;
             lastActivityAt: Date;
+            lastNudgedAt: Date | null;
         };
         grade: {
             id: string;
@@ -90,20 +91,20 @@ export declare class AssessmentsService {
         answersJson: Prisma.JsonValue;
     })[]>;
     listCourseAssessments(organizationId: string, courseId: string): Promise<({
-        lesson: {
-            id: string;
-            title: string;
-        };
         _count: {
             submissions: number;
             questions: number;
         };
+        lesson: {
+            id: string;
+            title: string;
+        };
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: Prisma.JsonValue | null;
@@ -121,9 +122,9 @@ export declare class AssessmentsService {
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: Prisma.JsonValue | null;

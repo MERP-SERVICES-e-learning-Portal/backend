@@ -35,9 +35,9 @@ export declare class AssessmentsController {
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: import("@prisma/client/runtime/library").JsonValue | null;
@@ -57,9 +57,9 @@ export declare class AssessmentsController {
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: import("@prisma/client/runtime/library").JsonValue | null;
@@ -67,20 +67,20 @@ export declare class AssessmentsController {
     listForCourse(req: {
         user: AuthUser;
     }, courseId: string): Promise<({
-        lesson: {
-            id: string;
-            title: string;
-        };
         _count: {
             submissions: number;
             questions: number;
         };
+        lesson: {
+            id: string;
+            title: string;
+        };
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: import("@prisma/client/runtime/library").JsonValue | null;
@@ -96,9 +96,9 @@ export declare class AssessmentsController {
     } & {
         id: string;
         createdAt: Date;
+        updatedAt: Date;
         title: string;
         passingScore: number;
-        updatedAt: Date;
         type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
         rubricJson: import("@prisma/client/runtime/library").JsonValue | null;
@@ -114,8 +114,8 @@ export declare class AssessmentsController {
             };
         } & {
             id: string;
-            status: import(".prisma/client").$Enums.EnrollmentStatus;
             userId: string;
+            status: import(".prisma/client").$Enums.EnrollmentStatus;
             courseId: string;
             progressPct: number;
             engagementTier: number;
@@ -123,6 +123,7 @@ export declare class AssessmentsController {
             enrolledAt: Date;
             completedAt: Date | null;
             lastActivityAt: Date;
+            lastNudgedAt: Date | null;
         };
         grade: {
             id: string;

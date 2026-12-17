@@ -43,25 +43,25 @@ export declare class AuthController {
         user: AuthUser;
     }): Promise<{
         id: string;
+        organizationId: string;
         createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        organizationId: string;
-        email: string;
-        fullName: string;
         role: import(".prisma/client").$Enums.Role;
         verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+        email: string;
+        fullName: string;
     }>;
     updateMe(req: {
         user: AuthUser;
     }, dto: UpdateProfileDto): Promise<{
         id: string;
         organizationId: string;
+        role: import(".prisma/client").$Enums.Role;
         email: string;
         fullName: string;
-        role: import(".prisma/client").$Enums.Role;
     }>;
     changePassword(req: {
         user: AuthUser;

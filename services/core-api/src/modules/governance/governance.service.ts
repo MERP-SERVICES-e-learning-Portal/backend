@@ -8,6 +8,7 @@ import {
 import {
   ApprovalStatus,
   CourseStatus,
+  EmailStatus,
   EngagementRisk,
   EnrollmentStatus,
   GovernanceActionType,
@@ -403,9 +404,67 @@ export class GovernanceService {
     return buildPaginatedResult(items, total, page, limit);
   }
 
-  async listMailLogs(organizationId: string, page = 1, limit = 20) {
+  async getEngagementSummary(organizationId: string) {
+    return this.redis.getOrSetJson(`cache:engagement:summary:${organizationId}`, 15, async () => {
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const activeWhere: Prisma.EnrollmentWhereInput = {
+        course: { organizationId },
+        status: { in: [EnrollmentStatus.ENROLLED, EnrollmentStatus.IN_PROGRESS] },
+      };
+
+      const [healthyCount, warningCount, atRiskCount, criticalCount, emailsSent24h, emailsFailed24h] =
+        await Promise.all([
+          this.prisma.enrollment.count({
+            where: { ...activeWhere, engagementRisk: EngagementRisk.HEALTHY },
+          }),
+          this.prisma.enrollment.count({
+            where: { ...activeWhere, engagementRisk: EngagementRisk.WARNING },
+          }),
+          this.prisma.enrollment.count({
+            where: { ...activeWhere, engagementRisk: EngagementRisk.AT_RISK },
+          }),
+          this.prisma.enrollment.count({
+            where: { ...activeWhere, engagementRisk: EngagementRisk.CRITICAL },
+          }),
+          this.prisma.emailDeliveryLog.count({
+            where: { organizationId, status: EmailStatus.SENT, createdAt: { gte: since24h } },
+          }),
+          this.prisma.emailDeliveryLog.count({
+            where: { organizationId, status: EmailStatus.FAILED, createdAt: { gte: since24h } },
+          }),
+        ]);
+
+      return {
+        healthyCount,
+        warningCount,
+        atRiskCount,
+        criticalCount,
+        emailsSent24h,
+        emailsFailed24h,
+      };
+    });
+  }
+
+  async listMailLogs(
+    organizationId: string,
+    page = 1,
+    limit = 20,
+    q?: string,
+    status?: EmailStatus,
+  ) {
     const skip = (page - 1) * limit;
-    const where: Prisma.EmailDeliveryLogWhereInput = { organizationId };
+    const where: Prisma.EmailDeliveryLogWhereInput = {
+      organizationId,
+      ...(status ? { status } : {}),
+      ...(q?.trim()
+        ? {
+            OR: [
+              { toEmail: { contains: q.trim(), mode: 'insensitive' } },
+              { subject: { contains: q.trim(), mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
     const [items, total] = await Promise.all([
       this.prisma.emailDeliveryLog.findMany({
         where,
@@ -418,16 +477,39 @@ export class GovernanceService {
     return buildPaginatedResult(items, total, page, limit);
   }
 
-  async listAtRiskEnrollments(organizationId: string, page = 1, limit = 20) {
+  async listAtRiskEnrollments(
+    organizationId: string,
+    page = 1,
+    limit = 20,
+    q?: string,
+    risk?: EngagementRisk,
+  ) {
     const skip = (page - 1) * limit;
     const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
     const where: Prisma.EnrollmentWhereInput = {
       course: { organizationId },
       status: { in: [EnrollmentStatus.ENROLLED, EnrollmentStatus.IN_PROGRESS] },
-      OR: [
-        { engagementRisk: { not: EngagementRisk.HEALTHY } },
-        { lastActivityAt: { lt: threeDaysAgo } },
-      ],
+      ...(risk
+        ? { engagementRisk: risk }
+        : {
+            OR: [
+              { engagementRisk: { not: EngagementRisk.HEALTHY } },
+              { lastActivityAt: { lt: threeDaysAgo } },
+            ],
+          }),
+      ...(q?.trim()
+        ? {
+            AND: [
+              {
+                OR: [
+                  { user: { fullName: { contains: q.trim(), mode: 'insensitive' } } },
+                  { user: { email: { contains: q.trim(), mode: 'insensitive' } } },
+                  { course: { title: { contains: q.trim(), mode: 'insensitive' } } },
+                ],
+              },
+            ],
+          }
+        : {}),
     };
 
     const [items, total] = await Promise.all([

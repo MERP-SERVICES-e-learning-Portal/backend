@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EmailCategory, EmailStatus } from '@prisma/client';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,6 +8,7 @@ import { renderCertificateTemplate, renderOtpTemplate } from './mail-templates';
 export interface MailJobPayload {
   logId: string;
   toEmail: string;
+  category: EmailCategory;
   subject: string;
   html: string;
   text: string;
@@ -18,24 +19,40 @@ export class MailService {
   private readonly logger = new Logger(MailService.name);
   private readonly transporter: Transporter;
   private readonly fromAddress: string;
+  private readonly smtpHost: string;
+  private readonly smtpPort: number;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
   ) {
     this.fromAddress = process.env.SMTP_FROM || 'MERP Academy <no-reply@merp.academy>';
-    const host = process.env.SMTP_HOST || 'localhost';
-    const port = Number(process.env.SMTP_PORT || 1025);
+    this.smtpHost = process.env.SMTP_HOST || 'localhost';
+    this.smtpPort = Number(process.env.SMTP_PORT || 1025);
     const secure = process.env.SMTP_SECURE === 'true';
     const user = process.env.SMTP_USER;
     const pass = process.env.SMTP_PASS;
 
     this.transporter = nodemailer.createTransport({
-      host,
-      port,
+      host: this.smtpHost,
+      port: this.smtpPort,
       secure,
       ...(user && pass ? { auth: { user, pass } } : {}),
     });
+  }
+
+  async getTransportHealth(): Promise<{ ok: boolean; host: string; port: number; error?: string }> {
+    try {
+      await this.transporter.verify();
+      return { ok: true, host: this.smtpHost, port: this.smtpPort };
+    } catch (err) {
+      return {
+        ok: false,
+        host: this.smtpHost,
+        port: this.smtpPort,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   /** Queues an email into BullMQ (lms-mail) and records a relational EmailDeliveryLog. */
@@ -68,11 +85,17 @@ export class MailService {
       {
         logId: log.id,
         toEmail: input.toEmail,
+        category: input.category,
         subject: input.subject,
         html: input.html,
         text: input.text,
       } satisfies MailJobPayload,
-      { jobId: log.id },
+      {
+        jobId: log.id,
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: 500,
+      },
     );
 
     return log.id;
@@ -87,6 +110,11 @@ export class MailService {
         subject: payload.subject,
         html: payload.html,
         text: payload.text,
+        headers: {
+          'X-MERP-Category': payload.category,
+          'X-MERP-Log-Id': payload.logId,
+          'List-Unsubscribe': '<mailto:unsubscribe@merp.academy>',
+        },
       });
 
       await this.prisma.emailDeliveryLog.update({
@@ -94,6 +122,7 @@ export class MailService {
         data: {
           status: EmailStatus.SENT,
           providerMsgId: info.messageId,
+          errorMessage: null,
           sentAt: new Date(),
         },
       });
@@ -107,6 +136,20 @@ export class MailService {
       });
       throw err;
     }
+  }
+
+  async getRetryableFailedLog(organizationId: string, logId: string) {
+    const log = await this.prisma.emailDeliveryLog.findFirst({
+      where: { id: logId, organizationId },
+    });
+    if (!log) throw new NotFoundException('Email delivery log not found');
+    if (log.status !== EmailStatus.FAILED) {
+      throw new BadRequestException('Only FAILED email deliveries can be retried');
+    }
+    if (log.category === EmailCategory.OTP) {
+      throw new BadRequestException('Expired OTP emails cannot be replayed; user must request a new code');
+    }
+    return log;
   }
 
   /** Sends transactional OTP immediately (no plaintext OTP persisted in DB) and logs delivery. */
@@ -137,6 +180,22 @@ export class MailService {
       }
     } catch (err) {
       this.logger.warn(`OTP email delivery failed for ${to}: ${String(err)}`);
+      if (organizationId) {
+        await this.prisma.emailDeliveryLog
+          .create({
+            data: {
+              organizationId,
+              userId,
+              toEmail: to,
+              category: EmailCategory.OTP,
+              templateKey: 'verification.otp',
+              subject: tpl.subject,
+              status: EmailStatus.FAILED,
+              errorMessage: err instanceof Error ? err.message : String(err),
+            },
+          })
+          .catch(() => undefined);
+      }
     }
   }
 

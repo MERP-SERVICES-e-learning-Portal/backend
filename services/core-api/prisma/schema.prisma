@@ -272,6 +272,7 @@ model Enrollment {
   enrolledAt     DateTime         @default(now())
   completedAt    DateTime?
   lastActivityAt DateTime         @default(now())
+  lastNudgedAt   DateTime?
 
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   course         Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
