@@ -50,19 +50,22 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    image: pgsty/minio:latest
-    container_name: lms-minio
+  s3:
+    image: rustfs/rustfs:latest
+    container_name: lms-s3
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin_secret}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-lms_s3_admin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-lms_s3_secret_change_me}
     ports:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - miniodata:/data
+      - s3data:/data
 
   core-api:
     build:
@@ -130,4 +133,4 @@ volumes:
   pgdata:
   redisdata:
   meilidata:
-  miniodata:
+  s3data:
