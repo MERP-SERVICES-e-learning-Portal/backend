@@ -84,6 +84,7 @@ enum StorageZone {
   RAW_MEDIA
   HLS_PROTECTED
   CERTIFICATES
+  DOCUMENTS
 }
 
 enum ScanStatus {
@@ -111,6 +112,34 @@ enum EmailCategory {
   ENGAGEMENT_NUDGE
   MILESTONE_ENCOURAGEMENT
   GOVERNANCE_ALERT
+  MARKETING_CAMPAIGN
+  EVENT_CONFIRMATION
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  SENT
+  FAILED
+}
+
+enum DocumentIngestionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum FormType {
+  EVENT
+  ONBOARDING
+  SURVEY
+}
+
+enum FormSubmissionStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
 }
 
 enum EngagementRisk {
@@ -155,6 +184,9 @@ model Organization {
   emailLogs        EmailDeliveryLog[]
   webhooks         WebhookEndpoint[]
   apiKeys          ApiKey[]
+  emailCampaigns   EmailCampaign[]
+  documentJobs     DocumentIngestionJob[]
+  forms            RegistrationForm[]
 
   @@index([slug])
 }
@@ -485,6 +517,8 @@ model StorageObject {
   zone           StorageZone
   bucket         String
   objectKey      String       @unique
+  displayName    String?
+  folderPath     String       @default("/")
   mimeType       String
   sizeBytes      BigInt       @default(0)
   sha256Checksum String?
@@ -643,4 +677,83 @@ model UserSession {
 
   @@index([userId, revokedAt])
   @@index([expiresAt])
+}
+
+model EmailCampaign {
+  id                 String         @id @default(uuid()) @db.Uuid
+  organizationId     String         @db.Uuid
+  createdByUserId    String         @db.Uuid
+  title              String
+  subject            String
+  bodyHtml           String
+  bodyText           String
+  audienceType       String         // ALL_STUDENTS | AT_RISK_LEARNERS | COURSE_ENROLLED | INGESTED_DOCUMENT
+  audienceConfigJson Json?
+  status             CampaignStatus @default(DRAFT)
+  scheduledAt        DateTime?
+  sentAt             DateTime?
+  totalRecipients    Int            @default(0)
+  sentCount          Int            @default(0)
+  failedCount        Int            @default(0)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  organization       Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([status, scheduledAt])
+}
+
+model DocumentIngestionJob {
+  id              String                  @id @default(uuid()) @db.Uuid
+  organizationId  String                  @db.Uuid
+  storageObjectId String                  @db.Uuid
+  fileName        String
+  mimeType        String
+  status          DocumentIngestionStatus @default(PENDING)
+  extractedEmails String[]
+  extractedCount  Int                     @default(0)
+  previewText     String?
+  errorMessage    String?
+  createdAt       DateTime                @default(now())
+  completedAt     DateTime?
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+model RegistrationForm {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  title          String
+  slug           String           @unique
+  type           FormType         @default(EVENT)
+  description    String?
+  fieldsJson     Json
+  isPublished    Boolean          @default(false)
+  eventDate      DateTime?
+  capacity       Int?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  submissions    FormSubmission[]
+
+  @@index([organizationId, createdAt])
+}
+
+model FormSubmission {
+  id             String               @id @default(uuid()) @db.Uuid
+  formId         String               @db.Uuid
+  submitterEmail String
+  submitterName  String
+  answersJson    Json
+  status         FormSubmissionStatus @default(SUBMITTED)
+  submittedAt    DateTime             @default(now())
+
+  form           RegistrationForm     @relation(fields: [formId], references: [id], onDelete: Cascade)
+
+  @@index([formId, submittedAt])
+  @@index([submitterEmail])
 }
