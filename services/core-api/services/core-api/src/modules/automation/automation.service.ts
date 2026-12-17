@@ -68,13 +68,17 @@ export class AutomationService {
     if (!submission) return;
 
     const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const aiSecret = process.env.AI_INTERNAL_SECRET || 'dev-internal-ai-secret';
     const firstQuestion = submission.assessment.questions[0];
     const answers = submission.answersJson as Record<string, string>;
     const studentAnswer = firstQuestion ? answers[firstQuestion.id] || JSON.stringify(answers) : JSON.stringify(answers);
 
     const res = await fetch(`${aiUrl}/ai/grade/submission`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Api-Key': aiSecret,
+      },
       body: JSON.stringify({
         question_prompt: firstQuestion?.prompt || submission.assessment.title,
         rubric: JSON.stringify(submission.assessment.rubricJson || 'Evaluate clarity and accuracy.'),
@@ -123,6 +127,30 @@ export class AutomationService {
     this.logger.log(`AI graded submission=${submissionId} score=${graded.score}/${graded.max_score}`);
   }
 
+  private isSafeWebhookUrl(rawUrl: string): boolean {
+    try {
+      const u = new URL(rawUrl);
+      if (process.env.NODE_ENV === 'production' && u.protocol !== 'https:') return false;
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+      const host = u.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host.endsWith('.local') ||
+        host.startsWith('127.') ||
+        host.startsWith('10.') ||
+        host.startsWith('169.254.') ||
+        host.startsWith('192.168.') ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+        host === '::1'
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Evaluates active AutomationRules for a course trigger and executes configured actions. */
   async evaluateCourseRules(
     courseId: string,
@@ -136,8 +164,13 @@ export class AutomationService {
     for (const rule of rules) {
       const cfg = rule.configJson as Record<string, unknown>;
       if (rule.actionType === 'WEBHOOK' && typeof cfg.url === 'string') {
+        if (!this.isSafeWebhookUrl(cfg.url)) {
+          this.logger.warn(`Blocked unsafe webhook URL on rule=${rule.id}`);
+          continue;
+        }
         await fetch(cfg.url, {
           method: 'POST',
+          redirect: 'error',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ trigger, courseId, context }),
         }).catch((err) => this.logger.warn(`Webhook rule=${rule.id} failed: ${String(err)}`));
@@ -174,9 +207,13 @@ export class AutomationService {
     });
 
     const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const aiSecret = process.env.AI_INTERNAL_SECRET || 'dev-internal-ai-secret';
     await fetch(`${aiUrl}/ai/ingest/transcript`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Api-Key': aiSecret,
+      },
       body: JSON.stringify({
         media_asset_id: mediaAssetId,
         segments: [

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { AuditService } from './common/audit/audit.service';
 import { RolesGuard } from './common/guards/auth.guard';
@@ -70,6 +70,7 @@ import { VerificationService } from './modules/verification/verification.service
     OutboxService,
     VerificationService,
     GovernanceService,
+    { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
   ],
 })

@@ -112,9 +112,13 @@ export class AssessmentsService {
         .join(' ') || `Lesson: ${lesson.title}. Generate comprehensive mastery questions.`;
 
     const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const aiSecret = process.env.AI_INTERNAL_SECRET || 'dev-internal-ai-secret';
     const res = await fetch(`${aiUrl}/ai/generate/assessment`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Api-Key': aiSecret,
+      },
       body: JSON.stringify({
         lesson_title: lesson.title,
         transcript_text: transcriptText.length >= 20 ? transcriptText : `${transcriptText} Mastery assessment.`,

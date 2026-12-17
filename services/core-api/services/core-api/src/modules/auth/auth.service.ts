@@ -1,4 +1,12 @@
-import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   ApprovalStatus,
@@ -51,6 +59,11 @@ export class AuthService {
 
     const assignedRole = input.role || Role.STUDENT;
     const isPortalApplicant = assignedRole === Role.INSTRUCTOR || assignedRole === Role.ORG_ADMIN;
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(input.password)) {
+      throw new BadRequestException(
+        'Password must be at least 8 characters and include uppercase, lowercase, number, and special character.',
+      );
+    }
     const passwordHash = await bcrypt.hash(input.password, 12);
 
     const user = await this.prisma.$transaction(async (tx) => {
@@ -113,24 +126,41 @@ export class AuthService {
   }
 
   async login(email: string, password: string, organizationSlug?: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const lockKey = `auth:lock:${normalizedEmail}`;
+    const failKey = `auth:fail:${normalizedEmail}`;
+
+    if (await this.redis.client.get(lockKey)) {
+      throw new HttpException(
+        'Account temporarily locked due to repeated failed sign-in attempts. Try again in 15 minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     let user = null;
     if (organizationSlug?.trim()) {
       const org = await this.prisma.organization.findUnique({ where: { slug: organizationSlug.trim() } });
       if (!org) throw new UnauthorizedException('Invalid credentials');
       user = await this.prisma.user.findUnique({
-        where: { organizationId_email: { organizationId: org.id, email } },
+        where: { organizationId_email: { organizationId: org.id, email: normalizedEmail } },
       });
     } else {
       user = await this.prisma.user.findFirst({
-        where: { email, isActive: true },
+        where: { email: normalizedEmail, isActive: true },
         orderBy: { createdAt: 'asc' },
       });
     }
 
     if (!user || !user.isActive || !(await bcrypt.compare(password, user.passwordHash))) {
+      const fails = await this.redis.client.incr(failKey);
+      if (fails === 1) await this.redis.client.expire(failKey, 900);
+      if (fails >= 5) {
+        await this.redis.client.set(lockKey, '1', 'EX', 900);
+      }
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    await this.redis.client.del(failKey);
     return this.issueTokens(user.id, user.email, user.organizationId, user.role);
   }
 

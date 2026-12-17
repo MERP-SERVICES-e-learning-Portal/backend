@@ -66,6 +66,6 @@ export class VerificationController {
 
   @Post('identity/submit')
   submitKyc(@Req() req: { user: AuthUser }, @Body() dto: SubmitKycDto) {
-    return this.verificationService.submitIdentityKyc(req.user.sub, dto);
+    return this.verificationService.submitIdentityKyc(req.user.organizationId, req.user.sub, dto);
   }
 }

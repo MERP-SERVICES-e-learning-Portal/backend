@@ -29,12 +29,11 @@ export class RateLimitGuard implements CanActivate {
     const options = this.reflector.getAllAndOverride<RateLimitOptions>(RATE_LIMIT_KEY, [
       context.getHandler(),
       context.getClass(),
-    ]);
-    if (!options) return true;
+    ]) ?? { limit: 120, windowSeconds: 60 };
 
     const req = context.switchToHttp().getRequest();
-    const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown';
-    const key = `${req.method}:${req.route?.path || req.url}:${ip}`;
+    const actor = req.user?.sub || req.ip || req.headers['x-forwarded-for'] || 'unknown';
+    const key = `${req.method}:${req.route?.path || req.url}:${actor}`;
 
     const allowed = await this.redis.checkRateLimit(key, options.limit, options.windowSeconds);
     if (!allowed) {

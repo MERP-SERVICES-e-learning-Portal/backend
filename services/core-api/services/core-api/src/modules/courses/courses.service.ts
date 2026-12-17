@@ -135,6 +135,9 @@ export class CoursesService {
 
   /** Registers an uploaded media asset and atomically emits a Transactional Outbox event. */
   async registerMediaAsset(organizationId: string, lessonId: string, s3RawKey: string) {
+    if (!s3RawKey.startsWith(`raw-media/${organizationId}/`)) {
+      throw new ForbiddenException('Invalid media storage key for organization');
+    }
     const lesson = await this.prisma.lesson.findFirst({
       where: { id: lessonId, module: { course: { organizationId } } },
     });
@@ -285,8 +288,10 @@ export class CoursesService {
     return {
       mediaAssetId: asset.id,
       status: asset.status,
-      hlsManifest: asset.hlsManifest,
-      vttKey: asset.vttKey,
+      hlsManifestUrl: asset.hlsManifest
+        ? await this.s3.createPresignedDownload(asset.hlsManifest, 300)
+        : null,
+      vttUrl: asset.vttKey ? await this.s3.createPresignedDownload(asset.vttKey, 300) : null,
     };
   }
 }

@@ -76,9 +76,13 @@ export class VerificationService {
   }
 
   async submitIdentityKyc(
+    organizationId: string,
     userId: string,
     dto: { documentType: string; documentNumber: string; s3DocumentKey: string },
   ) {
+    if (!dto.s3DocumentKey.startsWith(`kyc-private/${organizationId}/${userId}/`)) {
+      throw new BadRequestException('Invalid KYC document storage key');
+    }
     return this.prisma.$transaction(async (tx) => {
       const verification = await tx.userVerification.create({
         data: {
