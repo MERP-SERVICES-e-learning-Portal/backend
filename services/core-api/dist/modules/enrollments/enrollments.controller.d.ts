@@ -44,8 +44,8 @@ export declare class EnrollmentsController {
                     createdAt: Date;
                     title: string;
                     updatedAt: Date;
-                    sortOrder: number;
                     moduleId: string;
+                    sortOrder: number;
                     durationSeconds: number;
                     isPreview: boolean;
                 }[];
@@ -74,11 +74,11 @@ export declare class EnrollmentsController {
         };
         lessonProgress: {
             id: string;
+            isCompleted: boolean;
             enrollmentId: string;
             updatedAt: Date;
             lessonId: string;
             completedAt: Date | null;
-            isCompleted: boolean;
             watchedSeconds: number;
         }[];
         certificate: {
@@ -120,11 +120,11 @@ export declare class EnrollmentsController {
     }, enrollmentId: string, lessonId: string, dto: HeartbeatDto): Promise<{
         progress: {
             id: string;
+            isCompleted: boolean;
             enrollmentId: string;
             updatedAt: Date;
             lessonId: string;
             completedAt: Date | null;
-            isCompleted: boolean;
             watchedSeconds: number;
         };
         progressPct: number;

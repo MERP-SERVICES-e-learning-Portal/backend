@@ -25,11 +25,11 @@ export declare class AssessmentsController {
     }, lessonId: string, dto: CreateAssessmentDto): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: import("@prisma/client/runtime/library").JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
             assessmentId: string;
         }[];
     } & {
@@ -47,11 +47,11 @@ export declare class AssessmentsController {
     }, lessonId: string): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: import("@prisma/client/runtime/library").JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
             assessmentId: string;
         }[];
     } & {
@@ -88,10 +88,10 @@ export declare class AssessmentsController {
     getForStudent(assessmentId: string): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: import("@prisma/client/runtime/library").JsonValue;
             points: number;
-            sortOrder: number;
         }[];
     } & {
         id: string;
@@ -127,13 +127,13 @@ export declare class AssessmentsController {
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         } | null;
     } & {
         id: string;
@@ -156,13 +156,13 @@ export declare class AssessmentsController {
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         };
     } | {
         submission: {
