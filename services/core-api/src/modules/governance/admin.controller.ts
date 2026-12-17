@@ -4,6 +4,7 @@ import { GovernanceActionType, Role } from '@prisma/client';
 import { IsOptional, IsString } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
+import { AutomationService } from '../automation/automation.service';
 import { GovernanceService } from './governance.service';
 
 class ReasonDto {
@@ -18,7 +19,10 @@ class ReasonDto {
 @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly governanceService: GovernanceService) {}
+  constructor(
+    private readonly governanceService: GovernanceService,
+    private readonly automationService: AutomationService,
+  ) {}
 
   @Get('dashboard')
   getDashboard(@Req() req: { user: AuthUser }) {
@@ -70,6 +74,22 @@ export class AdminController {
       query.page,
       query.limit,
     );
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Get('engagement/at-risk')
+  listAtRisk(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listAtRiskEnrollments(
+      req.user.organizationId,
+      query.page,
+      query.limit,
+    );
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Post('engagement/:enrollmentId/nudge')
+  nudgeLearner(@Req() req: { user: AuthUser }, @Param('enrollmentId') enrollmentId: string) {
+    return this.automationService.sendManualPriorityNudge(req.user.organizationId, enrollmentId);
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)

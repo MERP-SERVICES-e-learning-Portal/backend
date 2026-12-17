@@ -75,17 +75,42 @@ export function renderEngagementNudgeTemplate(input: {
   progressPct: number;
   nextLessonTitle: string;
   daysInactive: number;
+  pendingTasks?: string[];
+  tier?: 1 | 2 | 3;
 }) {
   const safeName = escapeHtml(input.learnerName);
   const safeCourse = escapeHtml(input.courseTitle);
   const safeLesson = escapeHtml(input.nextLessonTitle);
   const pct = Math.max(0, Math.min(100, Math.round(input.progressPct)));
+  const tier = input.tier ?? 1;
+
+  const heading =
+    tier === 3
+      ? 'Priority Check-In: Resume Your Course Today'
+      : tier === 2
+        ? 'Don’t Lose Your Progress — Continue Learning'
+        : 'Your Learning Seat Is Waiting';
+
+  const tasksHtml =
+    input.pendingTasks && input.pendingTasks.length > 0
+      ? `
+        <div style="margin:14px 0;padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;">
+          <div style="font-size:12px;color:#92400e;font-weight:700;">PENDING TASKS &amp; ASSESSMENTS</div>
+          <ul style="margin:6px 0 0;padding-left:18px;color:#78350f;font-size:13px;">
+            ${input.pendingTasks.slice(0, 4).map((t) => `<li>${escapeHtml(t)}</li>`).join('')}
+          </ul>
+        </div>
+      `
+      : '';
 
   return {
-    subject: `Keep your momentum in ${input.courseTitle} (${pct}% complete)`,
+    subject:
+      tier === 3
+        ? `[Priority] We miss you in ${input.courseTitle} (${pct}% complete)`
+        : `Keep your momentum in ${input.courseTitle} (${pct}% complete)`,
     text: `Hi ${input.learnerName}, you're ${pct}% through ${input.courseTitle}. Your next lesson "${input.nextLessonTitle}" is waiting for you!`,
     html: wrapLayout(
-      'Your Learning Seat Is Waiting',
+      heading,
       `
         <p>Hi <strong>${safeName}</strong>,</p>
         <p>We noticed it has been <strong>${input.daysInactive} days</strong> since your last session in <strong>${safeCourse}</strong>. Your progress matters to us, and you're already <strong>${pct}%</strong> of the way there!</p>
@@ -96,6 +121,7 @@ export function renderEngagementNudgeTemplate(input: {
           <div style="font-size:12px;color:#1e40af;font-weight:700;">UP NEXT FOR YOU</div>
           <div style="font-size:15px;font-weight:600;color:#0f172a;margin-top:2px;">${safeLesson}</div>
         </div>
+        ${tasksHtml}
         <p>Even 10 minutes today keeps your streak alive and brings you closer to your verified certificate.</p>
       `,
     ),

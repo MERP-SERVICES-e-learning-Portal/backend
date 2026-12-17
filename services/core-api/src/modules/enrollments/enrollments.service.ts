@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { CourseStatus, EnrollmentStatus, OrderStatus, OutboxStatus } from '@prisma/client';
+import { CourseStatus, EngagementRisk, EnrollmentStatus, OrderStatus, OutboxStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 @Injectable()
@@ -184,6 +184,8 @@ export class EnrollmentsService {
         data: {
           progressPct,
           lastActivityAt: new Date(),
+          engagementTier: 0,
+          engagementRisk: EngagementRisk.HEALTHY,
           status: isCourseCompleted ? EnrollmentStatus.COMPLETED : EnrollmentStatus.IN_PROGRESS,
           completedAt: isCourseCompleted && !enrollment.completedAt ? new Date() : enrollment.completedAt,
         },

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AssessmentType, OutboxStatus, Prisma, SubmissionStatus } from '@prisma/client';
+import { AssessmentType, EngagementRisk, OutboxStatus, Prisma, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 @Injectable()
@@ -192,6 +192,14 @@ export class AssessmentsService {
             assessmentId,
             answersJson: answers,
             status: SubmissionStatus.GRADED,
+          },
+        });
+        await tx.enrollment.update({
+          where: { id: enrollmentId },
+          data: {
+            lastActivityAt: new Date(),
+            engagementTier: 0,
+            engagementRisk: EngagementRisk.HEALTHY,
           },
         });
         const grade = await tx.grade.create({

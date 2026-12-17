@@ -112,6 +112,13 @@ enum EmailCategory {
   GOVERNANCE_ALERT
 }
 
+enum EngagementRisk {
+  HEALTHY
+  WARNING
+  AT_RISK
+  CRITICAL
+}
+
 model Organization {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -260,6 +267,8 @@ model Enrollment {
   courseId       String           @db.Uuid
   status         EnrollmentStatus @default(ENROLLED)
   progressPct    Float            @default(0)
+  engagementTier Int              @default(0)
+  engagementRisk EngagementRisk   @default(HEALTHY)
   enrolledAt     DateTime         @default(now())
   completedAt    DateTime?
   lastActivityAt DateTime         @default(now())
@@ -273,6 +282,7 @@ model Enrollment {
   @@unique([userId, courseId])
   @@index([courseId, status])
   @@index([lastActivityAt])
+  @@index([engagementRisk, lastActivityAt])
 }
 
 model LessonProgress {

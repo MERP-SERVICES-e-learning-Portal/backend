@@ -8,6 +8,7 @@ import {
 import {
   ApprovalStatus,
   CourseStatus,
+  EngagementRisk,
   EnrollmentStatus,
   GovernanceActionType,
   OutboxStatus,
@@ -413,6 +414,34 @@ export class GovernanceService {
         take: limit,
       }),
       this.prisma.emailDeliveryLog.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
+
+  async listAtRiskEnrollments(organizationId: string, page = 1, limit = 20) {
+    const skip = (page - 1) * limit;
+    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const where: Prisma.EnrollmentWhereInput = {
+      course: { organizationId },
+      status: { in: [EnrollmentStatus.ENROLLED, EnrollmentStatus.IN_PROGRESS] },
+      OR: [
+        { engagementRisk: { not: EngagementRisk.HEALTHY } },
+        { lastActivityAt: { lt: threeDaysAgo } },
+      ],
+    };
+
+    const [items, total] = await Promise.all([
+      this.prisma.enrollment.findMany({
+        where,
+        include: {
+          user: { select: { id: true, fullName: true, email: true } },
+          course: { select: { id: true, title: true } },
+        },
+        orderBy: { lastActivityAt: 'asc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.enrollment.count({ where }),
     ]);
     return buildPaginatedResult(items, total, page, limit);
   }

@@ -1,5 +1,12 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { EmailCategory, EnrollmentStatus, MediaStatus, Prisma, SubmissionStatus } from '@prisma/client';
+import {
+  EmailCategory,
+  EngagementRisk,
+  EnrollmentStatus,
+  MediaStatus,
+  Prisma,
+  SubmissionStatus,
+} from '@prisma/client';
 import { MailService } from '../../common/mail/mail.service';
 import {
   renderEngagementNudgeTemplate,
@@ -241,9 +248,11 @@ export class AutomationService {
   }
 
   /**
-   * Smart Engagement Engine: detects learners inactive for >= 3 days, respects a 72-hour
-   * per-enrollment email cooldown, locates their exact next uncompleted lesson, and queues
-   * a personalized encouragement email via BullMQ.
+   * 3-Tier Smart Engagement & Task Tracker:
+   * - Tier 1 (3+ days inactive) -> WARNING
+   * - Tier 2 (7+ days inactive) -> AT_RISK
+   * - Tier 3 (14+ days inactive) -> CRITICAL + SSE Admin Alert
+   * Enforces a 72h per-enrollment cooldown and surfaces exact pending assessments + next lesson.
    */
   async runScheduledAutomations(): Promise<number> {
     const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
@@ -251,7 +260,7 @@ export class AutomationService {
 
     const inactive = await this.prisma.enrollment.findMany({
       where: {
-        status: EnrollmentStatus.IN_PROGRESS,
+        status: { in: [EnrollmentStatus.ENROLLED, EnrollmentStatus.IN_PROGRESS] },
         lastActivityAt: { lt: threeDaysAgo },
         user: { isActive: true },
       },
@@ -261,17 +270,38 @@ export class AutomationService {
           include: {
             modules: {
               orderBy: { sortOrder: 'asc' },
-              include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+              include: {
+                lessons: {
+                  orderBy: { sortOrder: 'asc' },
+                  include: { assessments: { select: { id: true, title: true } } },
+                },
+              },
             },
           },
         },
         lessonProgress: { where: { isCompleted: true }, select: { lessonId: true } },
+        submissions: {
+          where: { grade: { is: { passed: true } } },
+          select: { assessmentId: true },
+        },
       },
       take: 50,
     });
 
     let nudged = 0;
     for (const enr of inactive) {
+      const daysInactive = Math.max(
+        3,
+        Math.floor((Date.now() - enr.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24)),
+      );
+      const tier: 1 | 2 | 3 = daysInactive >= 14 ? 3 : daysInactive >= 7 ? 2 : 1;
+      const risk =
+        tier === 3
+          ? EngagementRisk.CRITICAL
+          : tier === 2
+            ? EngagementRisk.AT_RISK
+            : EngagementRisk.WARNING;
+
       const recentNudge = await this.prisma.emailDeliveryLog.findFirst({
         where: {
           enrollmentId: enr.id,
@@ -279,17 +309,18 @@ export class AutomationService {
           createdAt: { gte: cooldownCutoff },
         },
       });
-      if (recentNudge) continue;
+      if (recentNudge && enr.engagementTier >= tier) continue;
 
       const completedSet = new Set(enr.lessonProgress.map((lp) => lp.lessonId));
+      const passedAssessments = new Set(enr.submissions.map((s) => s.assessmentId));
       const allLessons = enr.course.modules.flatMap((m) => m.lessons);
       const nextLesson = allLessons.find((l) => !completedSet.has(l.id)) || allLessons[0];
       if (!nextLesson) continue;
 
-      const daysInactive = Math.max(
-        3,
-        Math.floor((Date.now() - enr.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24)),
-      );
+      const pendingTasks = allLessons
+        .flatMap((l) => l.assessments)
+        .filter((a) => !passedAssessments.has(a.id))
+        .map((a) => a.title);
 
       const tpl = renderEngagementNudgeTemplate({
         learnerName: enr.user.fullName,
@@ -297,6 +328,13 @@ export class AutomationService {
         progressPct: enr.progressPct,
         nextLessonTitle: nextLesson.title,
         daysInactive,
+        pendingTasks,
+        tier,
+      });
+
+      await this.prisma.enrollment.update({
+        where: { id: enr.id },
+        data: { engagementTier: tier, engagementRisk: risk },
       });
 
       await this.mail.enqueueEmail({
@@ -305,11 +343,22 @@ export class AutomationService {
         enrollmentId: enr.id,
         toEmail: enr.user.email,
         category: EmailCategory.ENGAGEMENT_NUDGE,
-        templateKey: 'engagement.nudge',
+        templateKey: `engagement.nudge.tier${tier}`,
         ...tpl,
       });
 
-      await this.evaluateCourseRules(enr.courseId, 'enrollment.inactive_3d', {
+      if (tier >= 2) {
+        await this.publishOrgEvent(enr.course.organizationId, 'engagement.at_risk', {
+          enrollmentId: enr.id,
+          userId: enr.userId,
+          learnerName: enr.user.fullName,
+          courseTitle: enr.course.title,
+          risk,
+          daysInactive,
+        });
+      }
+
+      await this.evaluateCourseRules(enr.courseId, `enrollment.inactive_tier${tier}`, {
         enrollmentId: enr.id,
         userId: enr.userId,
         daysInactive,
@@ -318,6 +367,71 @@ export class AutomationService {
     }
 
     return nudged;
+  }
+
+  /** Allows an Admin/Instructor to trigger an immediate priority nudge email for a learner. */
+  async sendManualPriorityNudge(organizationId: string, enrollmentId: string) {
+    const enr = await this.prisma.enrollment.findFirst({
+      where: { id: enrollmentId, course: { organizationId } },
+      include: {
+        user: { select: { id: true, email: true, fullName: true } },
+        course: {
+          include: {
+            modules: {
+              orderBy: { sortOrder: 'asc' },
+              include: {
+                lessons: {
+                  orderBy: { sortOrder: 'asc' },
+                  include: { assessments: { select: { id: true, title: true } } },
+                },
+              },
+            },
+          },
+        },
+        lessonProgress: { where: { isCompleted: true }, select: { lessonId: true } },
+        submissions: {
+          where: { grade: { is: { passed: true } } },
+          select: { assessmentId: true },
+        },
+      },
+    });
+    if (!enr) throw new NotFoundException('Enrollment not found');
+
+    const completedSet = new Set(enr.lessonProgress.map((lp) => lp.lessonId));
+    const passedAssessments = new Set(enr.submissions.map((s) => s.assessmentId));
+    const allLessons = enr.course.modules.flatMap((m) => m.lessons);
+    const nextLesson = allLessons.find((l) => !completedSet.has(l.id)) || allLessons[0];
+    const pendingTasks = allLessons
+      .flatMap((l) => l.assessments)
+      .filter((a) => !passedAssessments.has(a.id))
+      .map((a) => a.title);
+
+    const daysInactive = Math.max(
+      1,
+      Math.floor((Date.now() - enr.lastActivityAt.getTime()) / (1000 * 60 * 60 * 24)),
+    );
+
+    const tpl = renderEngagementNudgeTemplate({
+      learnerName: enr.user.fullName,
+      courseTitle: enr.course.title,
+      progressPct: enr.progressPct,
+      nextLessonTitle: nextLesson?.title || enr.course.title,
+      daysInactive,
+      pendingTasks,
+      tier: 3,
+    });
+
+    const logId = await this.mail.enqueueEmail({
+      organizationId,
+      userId: enr.userId,
+      enrollmentId: enr.id,
+      toEmail: enr.user.email,
+      category: EmailCategory.ENGAGEMENT_NUDGE,
+      templateKey: 'engagement.manual_priority_nudge',
+      ...tpl,
+    });
+
+    return { queued: true, logId };
   }
 
   /** Sends a personalized milestone encouragement email (50% / 75%) once per enrollment milestone. */
