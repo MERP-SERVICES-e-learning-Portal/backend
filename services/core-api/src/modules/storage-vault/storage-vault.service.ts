@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, ScanStatus, StorageZone } from '@prisma/client';
 import { buildPaginatedResult } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { S3StorageService } from '../../common/storage/s3-storage.service';
+
+const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024; // 100 MB
 
 @Injectable()
 export class StorageVaultService {
@@ -10,6 +12,15 @@ export class StorageVaultService {
     private readonly prisma: PrismaService,
     private readonly s3: S3StorageService,
   ) {}
+
+  normalizeFolderPath(raw?: string): string {
+    const cleaned = (raw || '/').trim().replace(/\\/g, '/').replace(/\/+/g, '/');
+    if (cleaned.includes('..')) {
+      throw new BadRequestException('Invalid folder path');
+    }
+    const withLeading = cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+    return withLeading.length > 1 && withLeading.endsWith('/') ? withLeading.slice(0, -1) : withLeading;
+  }
 
   async listDocuments(
     organizationId: string,
@@ -19,10 +30,11 @@ export class StorageVaultService {
     q?: string,
   ) {
     const skip = (page - 1) * limit;
+    const folder = folderPath?.trim() ? this.normalizeFolderPath(folderPath) : undefined;
     const where: Prisma.StorageObjectWhereInput = {
       organizationId,
       zone: StorageZone.DOCUMENTS,
-      ...(folderPath?.trim() ? { folderPath: folderPath.trim() } : {}),
+      ...(folder ? { folderPath: folder } : {}),
       ...(q?.trim()
         ? {
             OR: [
@@ -67,6 +79,11 @@ export class StorageVaultService {
     sizeBytes: number;
     folderPath?: string;
   }) {
+    if (input.sizeBytes > MAX_DOCUMENT_BYTES) {
+      throw new BadRequestException('File exceeds maximum allowed size of 100 MB');
+    }
+    const normalizedFolder = this.normalizeFolderPath(input.folderPath);
+
     const presigned = await this.s3.createPresignedUpload({
       organizationId: input.organizationId,
       ownerUserId: input.ownerUserId,
@@ -79,8 +96,8 @@ export class StorageVaultService {
     await this.prisma.storageObject.update({
       where: { id: presigned.storageObjectId },
       data: {
-        displayName: input.filename,
-        folderPath: input.folderPath?.trim() || '/',
+        displayName: input.filename.slice(0, 200),
+        folderPath: normalizedFolder,
       },
     });
 

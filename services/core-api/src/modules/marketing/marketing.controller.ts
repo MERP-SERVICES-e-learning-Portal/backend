@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
-import { IsIn, IsObject, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsIn, IsObject, IsOptional, IsString } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { MarketingService } from './marketing.service';
@@ -26,6 +26,10 @@ class CreateCampaignDto {
   @IsOptional()
   @IsObject()
   audienceConfigJson?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsDateString()
+  scheduledAt?: string;
 }
 
 @ApiTags('Email Marketing & Smart Document Ingestion')

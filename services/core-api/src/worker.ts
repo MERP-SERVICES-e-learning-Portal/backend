@@ -7,6 +7,7 @@ import { QUEUE_NAMES, RedisService } from './common/redis/redis.service';
 import { AutomationService } from './modules/automation/automation.service';
 import { OutboxService } from './modules/automation/outbox.service';
 import { CertificatesService } from './modules/certificates/certificates.service';
+import { MarketingService } from './modules/marketing/marketing.service';
 import { PlatformOpsService } from './modules/platform-ops/platform-ops.service';
 import { WebhooksService } from './modules/platform-ops/webhooks.service';
 
@@ -21,6 +22,7 @@ async function startWorkers() {
   const redisService = app.get(RedisService);
   const platformOpsService = app.get(PlatformOpsService);
   const webhooksService = app.get(WebhooksService);
+  const marketingService = app.get(MarketingService);
 
   const connection = {
     host: process.env.REDIS_HOST || 'localhost',
@@ -35,10 +37,13 @@ async function startWorkers() {
     });
   }, 2000);
 
-  // 1b. Scheduled Cron Automations (every 60s)
+  // 1b. Scheduled Cron Automations & Due Marketing Campaigns (every 60s)
   setInterval(() => {
     automationService.runScheduledAutomations().catch((err) => {
       logger.error(`Scheduled automation error: ${String(err)}`);
+    });
+    marketingService.dispatchDueScheduledCampaigns().catch((err) => {
+      logger.error(`Scheduled campaign dispatch error: ${String(err)}`);
     });
   }, 60000);
 
@@ -106,6 +111,12 @@ async function startWorkers() {
           job.data.enrollmentId,
           job.data.milestonePct,
         );
+      } else if (
+        job.name === 'marketing.campaign_dispatch' &&
+        typeof job.data.organizationId === 'string' &&
+        typeof job.data.campaignId === 'string'
+      ) {
+        await marketingService.executeCampaignDispatch(job.data.organizationId, job.data.campaignId);
       } else if (typeof job.data.courseId === 'string') {
         await automationService.evaluateCourseRules(job.data.courseId, job.name, job.data);
       }
