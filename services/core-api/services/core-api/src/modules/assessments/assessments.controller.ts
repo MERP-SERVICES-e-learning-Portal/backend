@@ -13,6 +13,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
+import { RateLimit } from '../../common/guards/rate-limit.guard';
 import { AssessmentsService } from './assessments.service';
 
 class QuestionDto {
@@ -103,6 +104,7 @@ export class AssessmentsController {
     return this.assessmentsService.listSubmissions(req.user.organizationId, assessmentId);
   }
 
+  @RateLimit(10, 60)
   @Post(':assessmentId/enrollments/:enrollmentId/submit')
   submit(
     @Req() req: { user: AuthUser },

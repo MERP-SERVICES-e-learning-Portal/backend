@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AssessmentType, OutboxStatus, Prisma, SubmissionStatus } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
@@ -159,6 +159,13 @@ export class AssessmentsService {
       where: { id: enrollmentId, userId },
     });
     if (!enrollment) throw new NotFoundException('Enrollment not found');
+
+    const alreadyPassed = await this.prisma.submission.findFirst({
+      where: { enrollmentId, assessmentId, grade: { is: { passed: true } } },
+    });
+    if (alreadyPassed) {
+      throw new ConflictException('Assessment already passed for this enrollment');
+    }
 
     const assessment = await this.prisma.assessment.findUnique({
       where: { id: assessmentId },

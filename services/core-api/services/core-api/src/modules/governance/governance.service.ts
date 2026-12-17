@@ -172,6 +172,7 @@ export class GovernanceService {
         break;
       case GovernanceActionType.SUSPEND_USER:
         await tx.user.update({ where: { id: targetId }, data: { isActive: false } });
+        await this.redis.markUserSuspended(targetId, 900);
         break;
       case GovernanceActionType.CREATE_AUTOMATION_RULE:
         await tx.automationRule.update({ where: { id: targetId }, data: { isActive: true } });

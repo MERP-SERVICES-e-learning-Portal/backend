@@ -72,6 +72,16 @@ export class RedisService implements OnModuleDestroy {
     return exists === '1';
   }
 
+  /** Instantly invalidates all active access tokens for a suspended user for 15 minutes. */
+  async markUserSuspended(userId: string, ttlSeconds = 900): Promise<void> {
+    await this.client.set(`revoked:user:${userId}`, '1', 'EX', Math.max(ttlSeconds, 1));
+  }
+
+  async isUserSuspended(userId: string): Promise<boolean> {
+    const exists = await this.client.get(`revoked:user:${userId}`);
+    return exists === '1';
+  }
+
   /** Read-through JSON cache in Redis with TTL. */
   async getOrSetJson<T>(
     key: string,
