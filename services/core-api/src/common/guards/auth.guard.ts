@@ -1,13 +1,14 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   SetMetadata,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { Role } from '@prisma/client';
+import { Role, VerificationStatus } from '@prisma/client';
 import { RedisService } from '../redis/redis.service';
 
 export interface AuthUser {
@@ -15,6 +16,7 @@ export interface AuthUser {
   email: string;
   organizationId: string;
   role: Role;
+  verificationStatus?: VerificationStatus;
   jti: string;
 }
 
@@ -46,6 +48,15 @@ export class JwtAuthGuard implements CanActivate {
       if (await this.redis.isUserSuspended(payload.sub)) {
         throw new UnauthorizedException('Account has been suspended');
       }
+      if (
+        (payload.role === Role.INSTRUCTOR || payload.role === Role.ORG_ADMIN) &&
+        payload.verificationStatus !== VerificationStatus.VERIFIED
+      ) {
+        const cachedVerified = await this.redis.client.get(`user:verified:${payload.sub}`);
+        if (cachedVerified === '1') {
+          payload.verificationStatus = VerificationStatus.VERIFIED;
+        }
+      }
       req.user = payload;
       return true;
     } catch {
@@ -67,6 +78,15 @@ export class RolesGuard implements CanActivate {
       return true;
     }
     const { user } = context.switchToHttp().getRequest<{ user?: AuthUser }>();
-    return Boolean(user && requiredRoles.includes(user.role));
+    if (!user || !requiredRoles.includes(user.role)) {
+      return false;
+    }
+    if (
+      (user.role === Role.INSTRUCTOR || user.role === Role.ORG_ADMIN) &&
+      user.verificationStatus !== VerificationStatus.VERIFIED
+    ) {
+      throw new ForbiddenException('Account verification by Super Admin is required');
+    }
+    return true;
   }
 }

@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { GovernanceService } from './governance.service';
@@ -13,6 +13,11 @@ class DecideApprovalDto {
   @IsOptional()
   @IsString()
   decisionNote?: string;
+}
+
+class UpdateUserRoleDto {
+  @IsEnum(Role)
+  role!: Role;
 }
 
 @ApiTags('Super Admin Portal (Checker)')
@@ -46,5 +51,19 @@ export class SuperAdminController {
   @Get('audit-logs')
   listAuditLogs(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
     return this.governanceService.listAuditLogs(req.user.organizationId, query.page, query.limit);
+  }
+
+  @Get('users')
+  listUsers(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.governanceService.listPortalUsers(req.user.organizationId, query.page, query.limit, query.q);
+  }
+
+  @Patch('users/:userId/role')
+  updateUserRole(
+    @Req() req: { user: AuthUser },
+    @Param('userId') userId: string,
+    @Body() dto: UpdateUserRoleDto,
+  ) {
+    return this.governanceService.updateUserRole(req.user.organizationId, req.user.sub, userId, dto.role);
   }
 }

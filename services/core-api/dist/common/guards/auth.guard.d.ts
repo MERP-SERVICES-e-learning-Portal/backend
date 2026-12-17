@@ -1,13 +1,14 @@
 import { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { Role } from '@prisma/client';
+import { Role, VerificationStatus } from '@prisma/client';
 import { RedisService } from '../redis/redis.service';
 export interface AuthUser {
     sub: string;
     email: string;
     organizationId: string;
     role: Role;
+    verificationStatus?: VerificationStatus;
     jti: string;
 }
 export declare const ROLES_KEY = "roles";
