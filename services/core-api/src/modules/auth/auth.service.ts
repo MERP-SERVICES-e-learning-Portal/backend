@@ -122,7 +122,13 @@ export class AuthService {
       return created;
     });
 
-    return this.issueTokens(user.id, user.email, user.organizationId, user.role);
+    return this.issueTokens(
+      user.id,
+      user.email,
+      user.organizationId,
+      user.role,
+      user.verificationStatus,
+    );
   }
 
   async login(
@@ -166,7 +172,14 @@ export class AuthService {
     }
 
     await this.redis.client.del(failKey);
-    return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
+    return this.issueTokens(
+      user.id,
+      user.email,
+      user.organizationId,
+      user.role,
+      user.verificationStatus,
+      meta,
+    );
   }
 
   async refresh(refreshToken: string, meta?: { ipAddress?: string; userAgent?: string }) {
@@ -203,7 +216,14 @@ export class AuthService {
         throw new UnauthorizedException('Account inactive');
       }
 
-      return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
+      return this.issueTokens(
+        user.id,
+        user.email,
+        user.organizationId,
+        user.role,
+        user.verificationStatus,
+        meta,
+      );
     } catch {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
@@ -224,6 +244,9 @@ export class AuthService {
       },
     });
     if (!user) throw new UnauthorizedException('User not found');
+    if (user.verificationStatus === VerificationStatus.VERIFIED) {
+      await this.redis.client.set(`user:verified:${user.id}`, '1', 'EX', 3600).catch(() => undefined);
+    }
     return user;
   }
 
@@ -298,10 +321,11 @@ export class AuthService {
     email: string,
     organizationId: string,
     role: Role,
+    verificationStatus: VerificationStatus,
     meta?: { ipAddress?: string; userAgent?: string },
   ) {
     const jti = randomUUID();
-    const payload = { sub, email, organizationId, role, jti };
+    const payload = { sub, email, organizationId, role, verificationStatus, jti };
     const accessToken = await this.jwtService.signAsync(payload, {
       secret: process.env.JWT_ACCESS_SECRET || 'dev-access-secret',
       expiresIn: process.env.JWT_ACCESS_TTL || '15m',

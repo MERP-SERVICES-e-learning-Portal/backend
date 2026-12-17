@@ -40,17 +40,17 @@ export declare class AuthService {
             slug: string;
         };
         organizationId: string;
+        role: import(".prisma/client").$Enums.Role;
         email: string;
         fullName: string;
-        role: import(".prisma/client").$Enums.Role;
         verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
     }>;
     updateProfile(userId: string, fullName: string): Promise<{
         id: string;
         organizationId: string;
+        role: import(".prisma/client").$Enums.Role;
         email: string;
         fullName: string;
-        role: import(".prisma/client").$Enums.Role;
     }>;
     changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{
         changed: boolean;

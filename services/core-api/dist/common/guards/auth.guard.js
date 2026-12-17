@@ -13,6 +13,7 @@ exports.RolesGuard = exports.JwtAuthGuard = exports.Roles = exports.ROLES_KEY = 
 const common_1 = require("@nestjs/common");
 const core_1 = require("@nestjs/core");
 const jwt_1 = require("@nestjs/jwt");
+const client_1 = require("@prisma/client");
 const redis_service_1 = require("../redis/redis.service");
 exports.ROLES_KEY = 'roles';
 const Roles = (...roles) => (0, common_1.SetMetadata)(exports.ROLES_KEY, roles);
@@ -40,6 +41,13 @@ let JwtAuthGuard = class JwtAuthGuard {
             }
             if (await this.redis.isUserSuspended(payload.sub)) {
                 throw new common_1.UnauthorizedException('Account has been suspended');
+            }
+            if ((payload.role === client_1.Role.INSTRUCTOR || payload.role === client_1.Role.ORG_ADMIN) &&
+                payload.verificationStatus !== client_1.VerificationStatus.VERIFIED) {
+                const cachedVerified = await this.redis.client.get(`user:verified:${payload.sub}`);
+                if (cachedVerified === '1') {
+                    payload.verificationStatus = client_1.VerificationStatus.VERIFIED;
+                }
             }
             req.user = payload;
             return true;
@@ -69,7 +77,14 @@ let RolesGuard = class RolesGuard {
             return true;
         }
         const { user } = context.switchToHttp().getRequest();
-        return Boolean(user && requiredRoles.includes(user.role));
+        if (!user || !requiredRoles.includes(user.role)) {
+            return false;
+        }
+        if ((user.role === client_1.Role.INSTRUCTOR || user.role === client_1.Role.ORG_ADMIN) &&
+            user.verificationStatus !== client_1.VerificationStatus.VERIFIED) {
+            throw new common_1.ForbiddenException('Account verification by Super Admin is required');
+        }
+        return true;
     }
 };
 exports.RolesGuard = RolesGuard;

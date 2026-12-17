@@ -1,4 +1,4 @@
-import { AssessmentType, CourseStatus, PrismaClient, Role } from '@prisma/client';
+import { AssessmentType, CourseStatus, PrismaClient, Role, VerificationStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -15,27 +15,55 @@ async function main() {
 
   const passwordHash = await bcrypt.hash('Admin123!@#', 12);
 
+  await prisma.user.upsert({
+    where: { organizationId_email: { organizationId: org.id, email: 'superadmin@merp.io' } },
+    update: { role: Role.SUPER_ADMIN, verificationStatus: VerificationStatus.VERIFIED, isActive: true },
+    create: {
+      organizationId: org.id,
+      email: 'superadmin@merp.io',
+      fullName: 'Platform Super Admin',
+      passwordHash,
+      role: Role.SUPER_ADMIN,
+      verificationStatus: VerificationStatus.VERIFIED,
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { organizationId_email: { organizationId: org.id, email: 'admin@merp.io' } },
+    update: { role: Role.ORG_ADMIN, verificationStatus: VerificationStatus.VERIFIED, isActive: true },
+    create: {
+      organizationId: org.id,
+      email: 'admin@merp.io',
+      fullName: 'Organization Admin',
+      passwordHash,
+      role: Role.ORG_ADMIN,
+      verificationStatus: VerificationStatus.VERIFIED,
+    },
+  });
+
   const instructor = await prisma.user.upsert({
     where: { organizationId_email: { organizationId: org.id, email: 'instructor@merp.io' } },
-    update: {},
+    update: { verificationStatus: VerificationStatus.VERIFIED, isActive: true },
     create: {
       organizationId: org.id,
       email: 'instructor@merp.io',
       fullName: 'Lead Systems Architect',
       passwordHash,
       role: Role.INSTRUCTOR,
+      verificationStatus: VerificationStatus.VERIFIED,
     },
   });
 
   await prisma.user.upsert({
     where: { organizationId_email: { organizationId: org.id, email: 'student@merp.io' } },
-    update: {},
+    update: { verificationStatus: VerificationStatus.VERIFIED, isActive: true },
     create: {
       organizationId: org.id,
       email: 'student@merp.io',
       fullName: 'Demo Learner',
       passwordHash,
       role: Role.STUDENT,
+      verificationStatus: VerificationStatus.VERIFIED,
     },
   });
 

@@ -192,6 +192,9 @@ export class GovernanceService {
           where: { id: verification.userId },
           data: { verificationStatus: VerificationStatus.VERIFIED },
         });
+        await this.redis.client
+          .set(`user:verified:${verification.userId}`, '1', 'EX', 3600)
+          .catch(() => undefined);
         break;
       }
     }
@@ -526,5 +529,69 @@ export class GovernanceService {
       this.prisma.enrollment.count({ where }),
     ]);
     return buildPaginatedResult(items, total, page, limit);
+  }
+
+  async listPortalUsers(organizationId: string, page = 1, limit = 20, q?: string) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.UserWhereInput = {
+      organizationId,
+      ...(q?.trim()
+        ? {
+            OR: [
+              { fullName: { contains: q.trim(), mode: 'insensitive' } },
+              { email: { contains: q.trim(), mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          role: true,
+          verificationStatus: true,
+          isActive: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
+
+  async updateUserRole(
+    organizationId: string,
+    actorId: string,
+    targetUserId: string,
+    role: Role,
+  ) {
+    if (actorId === targetUserId) {
+      throw new ForbiddenException('Super Admin cannot change their own role');
+    }
+    const target = await this.prisma.user.findFirst({
+      where: { id: targetUserId, organizationId },
+    });
+    if (!target) throw new NotFoundException('User not found in organization');
+
+    const updated = await this.prisma.user.update({
+      where: { id: targetUserId },
+      data: { role },
+      select: { id: true, email: true, fullName: true, role: true, verificationStatus: true },
+    });
+    await this.audit.log({
+      organizationId,
+      actorUserId: actorId,
+      action: 'USER_ROLE_UPDATED',
+      resourceType: 'User',
+      resourceId: targetUserId,
+      metadata: { previousRole: target.role, newRole: role },
+    });
+    return updated;
   }
 }

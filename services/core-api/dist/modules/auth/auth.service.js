@@ -135,7 +135,7 @@ let AuthService = class AuthService {
             }
             return created;
         });
-        return this.issueTokens(user.id, user.email, user.organizationId, user.role);
+        return this.issueTokens(user.id, user.email, user.organizationId, user.role, user.verificationStatus);
     }
     async login(email, password, organizationSlug, meta) {
         const normalizedEmail = email.trim().toLowerCase();
@@ -169,7 +169,7 @@ let AuthService = class AuthService {
             throw new common_1.UnauthorizedException('Invalid credentials');
         }
         await this.redis.client.del(failKey);
-        return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
+        return this.issueTokens(user.id, user.email, user.organizationId, user.role, user.verificationStatus, meta);
     }
     async refresh(refreshToken, meta) {
         try {
@@ -194,7 +194,7 @@ let AuthService = class AuthService {
             if (!user || !user.isActive) {
                 throw new common_1.UnauthorizedException('Account inactive');
             }
-            return this.issueTokens(user.id, user.email, user.organizationId, user.role, meta);
+            return this.issueTokens(user.id, user.email, user.organizationId, user.role, user.verificationStatus, meta);
         }
         catch {
             throw new common_1.UnauthorizedException('Invalid or expired refresh token');
@@ -216,6 +216,9 @@ let AuthService = class AuthService {
         });
         if (!user)
             throw new common_1.UnauthorizedException('User not found');
+        if (user.verificationStatus === client_1.VerificationStatus.VERIFIED) {
+            await this.redis.client.set(`user:verified:${user.id}`, '1', 'EX', 3600).catch(() => undefined);
+        }
         return user;
     }
     async updateProfile(userId, fullName) {
@@ -278,9 +281,9 @@ let AuthService = class AuthService {
         });
         return { revokedCount: res.count };
     }
-    async issueTokens(sub, email, organizationId, role, meta) {
+    async issueTokens(sub, email, organizationId, role, verificationStatus, meta) {
         const jti = (0, crypto_1.randomUUID)();
-        const payload = { sub, email, organizationId, role, jti };
+        const payload = { sub, email, organizationId, role, verificationStatus, jti };
         const accessToken = await this.jwtService.signAsync(payload, {
             secret: process.env.JWT_ACCESS_SECRET || 'dev-access-secret',
             expiresIn: process.env.JWT_ACCESS_TTL || '15m',
