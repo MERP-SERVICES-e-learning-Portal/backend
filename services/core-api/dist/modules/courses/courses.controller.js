@@ -12,7 +12,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CoursesController = void 0;
+exports.PublicCoursesController = exports.CoursesController = void 0;
 const common_1 = require("@nestjs/common");
 const swagger_1 = require("@nestjs/swagger");
 const client_1 = require("@prisma/client");
@@ -472,4 +472,52 @@ exports.CoursesController = CoursesController = __decorate([
     (0, common_1.Controller)('courses'),
     __metadata("design:paramtypes", [courses_service_1.CoursesService])
 ], CoursesController);
+let PublicCoursesController = class PublicCoursesController {
+    coursesService;
+    constructor(coursesService) {
+        this.coursesService = coursesService;
+    }
+    async listPublic(query, org) {
+        const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+        return this.coursesService.listPublishedCourses(orgId, query.page, query.limit);
+    }
+    async searchPublic(q = '', org) {
+        const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+        return this.coursesService.searchCourses(orgId, q);
+    }
+    async getPublic(idOrSlug, org) {
+        const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+        return this.coursesService.getPublicCourseByIdOrSlug(orgId, idOrSlug);
+    }
+};
+exports.PublicCoursesController = PublicCoursesController;
+__decorate([
+    (0, common_1.Get)(),
+    __param(0, (0, common_1.Query)()),
+    __param(1, (0, common_1.Query)('org')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [pagination_dto_1.PaginationQueryDto, String]),
+    __metadata("design:returntype", Promise)
+], PublicCoursesController.prototype, "listPublic", null);
+__decorate([
+    (0, common_1.Get)('search'),
+    __param(0, (0, common_1.Query)('q')),
+    __param(1, (0, common_1.Query)('org')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", Promise)
+], PublicCoursesController.prototype, "searchPublic", null);
+__decorate([
+    (0, common_1.Get)(':idOrSlug'),
+    __param(0, (0, common_1.Param)('idOrSlug')),
+    __param(1, (0, common_1.Query)('org')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], PublicCoursesController.prototype, "getPublic", null);
+exports.PublicCoursesController = PublicCoursesController = __decorate([
+    (0, swagger_1.ApiTags)('Public Course Catalog'),
+    (0, common_1.Controller)('public/courses'),
+    __metadata("design:paramtypes", [courses_service_1.CoursesService])
+], PublicCoursesController);
 //# sourceMappingURL=courses.controller.js.map

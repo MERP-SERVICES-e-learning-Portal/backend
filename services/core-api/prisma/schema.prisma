@@ -186,8 +186,11 @@ model Organization {
   webhooks         WebhookEndpoint[]
   apiKeys          ApiKey[]
   emailCampaigns   EmailCampaign[]
-  documentJobs     DocumentIngestionJob[]
-  forms            RegistrationForm[]
+  documentJobs          DocumentIngestionJob[]
+  forms                 RegistrationForm[]
+  siteConfig            SiteConfiguration?
+  newsletterSubscribers NewsletterSubscriber[]
+  supportSessions       SupportSession[]
 
   @@index([slug])
 }
@@ -233,7 +236,7 @@ model Course {
   status         CourseStatus @default(DRAFT)
   passingScore   Int          @default(70)
   priceCents     Int          @default(0)
-  currency       String       @default("USD")
+  currency       String       @default("NGN")
   category       String       @default("Engineering")
   version        Int          @default(1)
   createdAt      DateTime     @default(now())
@@ -757,4 +760,70 @@ model FormSubmission {
 
   @@index([formId, submittedAt])
   @@index([submitterEmail])
+}
+
+model SiteConfiguration {
+  id               String       @id @default(uuid()) @db.Uuid
+  organizationId   String       @unique @db.Uuid
+  promoJson        Json
+  heroJson         Json
+  merp500Json      Json
+  testimonialsJson Json
+  faqsJson         Json
+  sectionsJson     Json
+  version          Int          @default(1)
+  updatedById      String?      @db.Uuid
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model NewsletterSubscriber {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  email          String
+  interest       String       @default("General")
+  source         String       @default("FOOTER")
+  status         String       @default("ACTIVE")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, email])
+  @@index([organizationId, createdAt])
+}
+
+model SupportSession {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  ticketNumber   String           @unique
+  name           String
+  email          String
+  topic          String
+  source         String           @default("CHAT_WIDGET")
+  status         String           @default("QUEUED")
+  assignedToId   String?          @db.Uuid
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  messages       SupportMessage[]
+
+  @@index([organizationId, status, updatedAt])
+  @@index([email])
+}
+
+model SupportMessage {
+  id         String         @id @default(uuid()) @db.Uuid
+  sessionId  String         @db.Uuid
+  sender     String
+  senderName String?
+  text       String
+  createdAt  DateTime       @default(now())
+
+  session    SupportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
 }

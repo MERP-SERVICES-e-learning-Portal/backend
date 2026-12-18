@@ -53,6 +53,11 @@ export class AdminController {
     );
   }
 
+  @Get('courses/suggest')
+  suggestOrgCourses(@Req() req: { user: AuthUser }, @Query('q') q?: string) {
+    return this.governanceService.suggestOrgCourses(req.user.organizationId, q);
+  }
+
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('students')
   listStudents(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {

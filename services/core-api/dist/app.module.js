@@ -32,6 +32,9 @@ const certificates_service_1 = require("./modules/certificates/certificates.serv
 const commerce_controller_1 = require("./modules/commerce/commerce.controller");
 const commerce_service_1 = require("./modules/commerce/commerce.service");
 const courses_controller_1 = require("./modules/courses/courses.controller");
+const admin_web_studio_controller_1 = require("./modules/site-cms/admin-web-studio.controller");
+const public_site_controller_1 = require("./modules/site-cms/public-site.controller");
+const site_cms_service_1 = require("./modules/site-cms/site-cms.service");
 const courses_service_1 = require("./modules/courses/courses.service");
 const enrollments_controller_1 = require("./modules/enrollments/enrollments.controller");
 const enrollments_service_1 = require("./modules/enrollments/enrollments.service");
@@ -66,6 +69,9 @@ exports.AppModule = AppModule = __decorate([
             health_controller_1.HealthController,
             auth_controller_1.AuthController,
             courses_controller_1.CoursesController,
+            courses_controller_1.PublicCoursesController,
+            public_site_controller_1.PublicSiteController,
+            admin_web_studio_controller_1.AdminWebStudioController,
             enrollments_controller_1.EnrollmentsController,
             assessments_controller_1.AssessmentsController,
             certificates_controller_1.CertificatesController,
@@ -110,6 +116,7 @@ exports.AppModule = AppModule = __decorate([
             document_parser_service_1.DocumentParserService,
             marketing_service_1.MarketingService,
             forms_service_1.FormsService,
+            site_cms_service_1.SiteCmsService,
             { provide: core_1.APP_GUARD, useClass: rate_limit_guard_1.RateLimitGuard },
             { provide: core_1.APP_INTERCEPTOR, useClass: idempotency_interceptor_1.IdempotencyInterceptor },
         ],

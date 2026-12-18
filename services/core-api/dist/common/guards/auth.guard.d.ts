@@ -9,6 +9,7 @@ export interface AuthUser {
     organizationId: string;
     role: Role;
     verificationStatus?: VerificationStatus;
+    idleCheck?: boolean;
     jti: string;
 }
 export declare const ROLES_KEY = "roles";

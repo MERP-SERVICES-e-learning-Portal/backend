@@ -22,7 +22,10 @@ import { CertificatesController } from './modules/certificates/certificates.cont
 import { CertificatesService } from './modules/certificates/certificates.service';
 import { CommerceController } from './modules/commerce/commerce.controller';
 import { CommerceService } from './modules/commerce/commerce.service';
-import { CoursesController } from './modules/courses/courses.controller';
+import { CoursesController, PublicCoursesController } from './modules/courses/courses.controller';
+import { AdminWebStudioController } from './modules/site-cms/admin-web-studio.controller';
+import { PublicSiteController } from './modules/site-cms/public-site.controller';
+import { SiteCmsService } from './modules/site-cms/site-cms.service';
 import { CoursesService } from './modules/courses/courses.service';
 import { EnrollmentsController } from './modules/enrollments/enrollments.controller';
 import { EnrollmentsService } from './modules/enrollments/enrollments.service';
@@ -54,6 +57,9 @@ import { VerificationService } from './modules/verification/verification.service
     HealthController,
     AuthController,
     CoursesController,
+    PublicCoursesController,
+    PublicSiteController,
+    AdminWebStudioController,
     EnrollmentsController,
     AssessmentsController,
     CertificatesController,
@@ -98,6 +104,7 @@ import { VerificationService } from './modules/verification/verification.service
     DocumentParserService,
     MarketingService,
     FormsService,
+    SiteCmsService,
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
   ],

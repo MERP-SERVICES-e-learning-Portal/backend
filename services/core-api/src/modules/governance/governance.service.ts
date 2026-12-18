@@ -304,6 +304,8 @@ export class GovernanceService {
             OR: [
               { title: { contains: q.trim(), mode: 'insensitive' } },
               { description: { contains: q.trim(), mode: 'insensitive' } },
+              { category: { contains: q.trim(), mode: 'insensitive' } },
+              { slug: { contains: q.trim(), mode: 'insensitive' } },
             ],
           }
         : {}),
@@ -326,6 +328,77 @@ export class GovernanceService {
       this.prisma.course.count({ where }),
     ]);
     return buildPaginatedResult(items, total, page, limit);
+  }
+
+  async suggestOrgCourses(organizationId: string, q?: string) {
+    const term = (q || '').trim();
+    const cacheKey = `cache:courses:suggest:${organizationId}:${term.toLowerCase()}`;
+    return this.redis.getOrSetJson(cacheKey, 15, async () => {
+      const courseWhere: Prisma.CourseWhereInput = {
+        organizationId,
+        ...(term
+          ? {
+              OR: [
+                { title: { contains: term, mode: 'insensitive' } },
+                { category: { contains: term, mode: 'insensitive' } },
+                { slug: { contains: term, mode: 'insensitive' } },
+                { description: { contains: term, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      };
+
+      const [courses, categoryRows, lessons] = await Promise.all([
+        this.prisma.course.findMany({
+          where: courseWhere,
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            category: true,
+            status: true,
+            priceCents: true,
+            currency: true,
+          },
+          orderBy: { updatedAt: 'desc' },
+          take: 6,
+        }),
+        this.prisma.course.findMany({
+          where: {
+            organizationId,
+            ...(term ? { category: { contains: term, mode: 'insensitive' } } : {}),
+          },
+          select: { category: true },
+          distinct: ['category'],
+          take: 6,
+        }),
+        term
+          ? this.prisma.lesson.findMany({
+              where: {
+                title: { contains: term, mode: 'insensitive' },
+                module: { course: { organizationId } },
+              },
+              select: {
+                id: true,
+                title: true,
+                module: { select: { course: { select: { id: true, title: true } } } },
+              },
+              take: 4,
+            })
+          : Promise.resolve([]),
+      ]);
+
+      return {
+        courses,
+        categories: categoryRows.map((r) => r.category).filter(Boolean),
+        lessons: lessons.map((l) => ({
+          id: l.id,
+          title: l.title,
+          courseId: l.module.course.id,
+          courseTitle: l.module.course.title,
+        })),
+      };
+    });
   }
 
   async listStudents(organizationId: string, page = 1, limit = 20, q?: string) {

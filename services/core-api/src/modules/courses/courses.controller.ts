@@ -326,3 +326,30 @@ export class CoursesController {
     );
   }
 }
+
+@ApiTags('Public Course Catalog')
+@Controller('public/courses')
+export class PublicCoursesController {
+  constructor(private readonly coursesService: CoursesService) {}
+
+  @Get()
+  async listPublic(
+    @Query() query: PaginationQueryDto,
+    @Query('org') org?: string,
+  ) {
+    const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+    return this.coursesService.listPublishedCourses(orgId, query.page, query.limit);
+  }
+
+  @Get('search')
+  async searchPublic(@Query('q') q = '', @Query('org') org?: string) {
+    const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+    return this.coursesService.searchCourses(orgId, q);
+  }
+
+  @Get(':idOrSlug')
+  async getPublic(@Param('idOrSlug') idOrSlug: string, @Query('org') org?: string) {
+    const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+    return this.coursesService.getPublicCourseByIdOrSlug(orgId, idOrSlug);
+  }
+}

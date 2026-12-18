@@ -239,6 +239,7 @@ let AuthService = class AuthService {
     }
     async logout(jti, refreshToken) {
         await this.redis.revokeToken(jti, 900);
+        await this.redis.client.del(`session:active:${jti}`).catch(() => undefined);
         if (refreshToken) {
             try {
                 const payload = await this.jwtService.verifyAsync(refreshToken, {
@@ -283,7 +284,9 @@ let AuthService = class AuthService {
     }
     async issueTokens(sub, email, organizationId, role, verificationStatus, meta) {
         const jti = (0, crypto_1.randomUUID)();
-        const payload = { sub, email, organizationId, role, verificationStatus, jti };
+        const payload = { sub, email, organizationId, role, verificationStatus, idleCheck: true, jti };
+        const idleTtl = Math.max(60, Number(process.env.SESSION_IDLE_TTL_SECONDS || 1800));
+        await this.redis.client.set(`session:active:${jti}`, '1', 'EX', idleTtl).catch(() => undefined);
         const accessToken = await this.jwtService.signAsync(payload, {
             secret: process.env.JWT_ACCESS_SECRET || 'dev-access-secret',
             expiresIn: process.env.JWT_ACCESS_TTL || '15m',
