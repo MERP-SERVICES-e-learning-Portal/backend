@@ -140,10 +140,12 @@ let CoursesService = class CoursesService {
                 this.prisma.course.findMany({
                     where: { organizationId, status: client_1.CourseStatus.PUBLISHED },
                     include: {
+                        instructor: { select: { id: true, fullName: true } },
                         modules: {
                             orderBy: { sortOrder: 'asc' },
                             include: { lessons: { orderBy: { sortOrder: 'asc' } } },
                         },
+                        _count: { select: { enrollments: true, modules: true } },
                     },
                     orderBy: { createdAt: 'desc' },
                     skip,
@@ -225,6 +227,8 @@ let CoursesService = class CoursesService {
                 OR: [
                     { title: { contains: query, mode: 'insensitive' } },
                     { description: { contains: query, mode: 'insensitive' } },
+                    { category: { contains: query, mode: 'insensitive' } },
+                    { slug: { contains: query, mode: 'insensitive' } },
                 ],
             },
             orderBy: { createdAt: 'desc' },

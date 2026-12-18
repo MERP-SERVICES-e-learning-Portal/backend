@@ -20,6 +20,7 @@ export interface SiteConfigPayload {
       badge: string;
       outcome: string;
       description: string;
+      courseId?: string;
     }>;
   };
   merp500: {
