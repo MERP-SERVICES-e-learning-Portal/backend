@@ -43,6 +43,10 @@ export interface SiteConfigPayload {
     role: string;
     track: string;
     quote: string;
+    avatarUrl?: string;
+    rating?: number;
+    cohort?: string;
+    featured?: boolean;
   }>;
   faqs: Array<{
     question: string;
@@ -55,6 +59,37 @@ export interface SiteConfigPayload {
     showTeamsSection: boolean;
     showAlumniSection: boolean;
     showFaqSection: boolean;
+  };
+  categories: Array<{
+    slug: string;
+    name: string;
+    category: string;
+    description: string;
+  }>;
+  about: {
+    eyebrow: string;
+    headlinePrefix: string;
+    headlineAccent: string;
+    description: string;
+    audienceEyebrow: string;
+    audienceTitle: string;
+    audienceAccent: string;
+    audienceDescription: string;
+  };
+  contact: {
+    eyebrow: string;
+    headlinePrefix: string;
+    headlineAccent: string;
+    description: string;
+    admissionsEmail: string;
+    teamsEmail: string;
+    studioHours: string;
+    slaNote: string;
+    topics: Array<{
+      id: string;
+      label: string;
+      placeholder: string;
+    }>;
   };
 }
 
@@ -185,6 +220,71 @@ export const DEFAULT_SITE_CONFIG: SiteConfigPayload = {
     showAlumniSection: true,
     showFaqSection: true,
   },
+  categories: [
+    { slug: 'ui-ux-design', name: 'UI/UX Design', category: 'Design', description: 'User research, wireframing, Figma design systems & prototyping.' },
+    { slug: 'graphics-design', name: 'Graphics Design', category: 'Design', description: 'Brand identities, typography, and commercial visual assets.' },
+    { slug: 'digital-arts', name: 'Digital Arts', category: 'Design', description: 'Digital illustration, concept art, and visual storytelling.' },
+    { slug: 'video-editing', name: 'Video Editing', category: 'Media', description: 'Commercial video editing, pacing, sound, and color grading.' },
+    { slug: 'social-media-management', name: 'Social Media Management', category: 'Growth', description: 'Content calendars, community growth, and channel analytics.' },
+    { slug: 'content-writing', name: 'Content Writing', category: 'Growth', description: 'Editorial copywriting, UX microcopy, and brand storytelling.' },
+    { slug: 'content-creation', name: 'Content Creation', category: 'Media', description: 'Short-form video production, scripting, and creator workflows.' },
+    { slug: 'digital-marketing', name: 'Digital Marketing', category: 'Growth', description: 'Performance campaigns, SEO funnels, and paid acquisition.' },
+    { slug: 'virtual-assistant', name: 'Virtual Assistant', category: 'Operations', description: 'Executive operations, inbox workflows, and remote coordination.' },
+    { slug: 'web-design-wordpress', name: 'Web Design (WordPress)', category: 'Engineering', description: 'No-code & WordPress responsive websites for modern businesses.' },
+    { slug: 'frontend-web-development', name: 'Frontend Web Development', category: 'Engineering', description: 'Modern React, TypeScript, Tailwind CSS & accessible interfaces.' },
+    { slug: 'backend-web-development', name: 'Backend Web Development', category: 'Engineering', description: 'Resilient APIs, PostgreSQL databases, auth & cloud deployment.' },
+    { slug: 'mobile-app-development', name: 'Mobile App Development', category: 'Engineering', description: 'Cross-platform iOS & Android apps built for production.' },
+  ],
+  about: {
+    eyebrow: 'MERP Design & Engineering Academy',
+    headlinePrefix: 'About',
+    headlineAccent: 'MERP Academy',
+    description:
+      'We are a leading online platform dedicated to empowering individuals with the skills and knowledge needed to succeed and are passionate about making a positive impact through your learnings. Through our online platform, we aim to create a vibrant and inclusive learning community where individuals from all walks of life can access high-quality educational resources, connect with experts, and engage with a network of like-minded learners.',
+    audienceEyebrow: 'Who We Are For',
+    audienceTitle: 'Choose',
+    audienceAccent: 'MERP Academy',
+    audienceDescription:
+      'MERP Academy is tailored for individuals with a drive for excellence and an unwavering commitment to success. Whether you are an aspiring designer seeking to refine your craft or a career transitioner aiming to immerse yourself in the realm of design, MERP Academy stands as your dedicated ally on this journey.',
+  },
+  contact: {
+    eyebrow: 'Contact & Admissions',
+    headlinePrefix: 'Let’s talk about your',
+    headlineAccent: 'next chapter',
+    description:
+      'Whether you are choosing the right learning track, applying for a MERP 500 cohort, or training a product team, our admissions advisors respond with clear, practical guidance.',
+    admissionsEmail: 'admissions@merpacademy.com',
+    teamsEmail: 'teams@merpacademy.com',
+    studioHours: 'Mon – Sat · 9:00 – 18:00 WAT',
+    slaNote: 'Every inquiry receives a tracked ticket with replies typically under 4 business hours.',
+    topics: [
+      {
+        id: 'Admissions & Track Advice',
+        label: 'Admissions & Tracks',
+        placeholder: 'Tell us your current experience level and which design or engineering track you are considering...',
+      },
+      {
+        id: 'MERP 500 Cohort',
+        label: 'MERP 500 Cohort',
+        placeholder: 'Ask about upcoming 4-week cohort dates, scholarship eligibility, or curriculum prerequisites...',
+      },
+      {
+        id: 'Team & Enterprise Training',
+        label: 'Team Training',
+        placeholder: 'Share your team size, target skills (UI/UX, Frontend, Brand), and preferred training timeline...',
+      },
+      {
+        id: 'Partnerships & Media',
+        label: 'Partnerships',
+        placeholder: 'Tell us about your organization and how you would like to collaborate with MERP Academy...',
+      },
+      {
+        id: 'Billing & Technical Support',
+        label: 'Billing & Support',
+        placeholder: 'Include your account email or enrollment reference so our support desk can assist quickly...',
+      },
+    ],
+  },
 };
 
 @Injectable()
@@ -217,6 +317,9 @@ export class SiteCmsService {
     testimonialsJson: Prisma.JsonValue;
     faqsJson: Prisma.JsonValue;
     sectionsJson: Prisma.JsonValue;
+    categoriesJson?: Prisma.JsonValue | null;
+    aboutJson?: Prisma.JsonValue | null;
+    contactJson?: Prisma.JsonValue | null;
     version: number;
     updatedAt: Date;
   }) {
@@ -228,6 +331,16 @@ export class SiteCmsService {
         (row.testimonialsJson as SiteConfigPayload['testimonials']) ?? DEFAULT_SITE_CONFIG.testimonials,
       faqs: (row.faqsJson as SiteConfigPayload['faqs']) ?? DEFAULT_SITE_CONFIG.faqs,
       sections: (row.sectionsJson as SiteConfigPayload['sections']) ?? DEFAULT_SITE_CONFIG.sections,
+      categories:
+        (row.categoriesJson as SiteConfigPayload['categories'] | null) ?? DEFAULT_SITE_CONFIG.categories,
+      about: {
+        ...DEFAULT_SITE_CONFIG.about,
+        ...((row.aboutJson as Partial<SiteConfigPayload['about']> | null) ?? {}),
+      },
+      contact: {
+        ...DEFAULT_SITE_CONFIG.contact,
+        ...((row.contactJson as Partial<SiteConfigPayload['contact']> | null) ?? {}),
+      },
       version: row.version,
       updatedAt: row.updatedAt,
     };
@@ -248,6 +361,9 @@ export class SiteCmsService {
         testimonialsJson: DEFAULT_SITE_CONFIG.testimonials as unknown as Prisma.InputJsonValue,
         faqsJson: DEFAULT_SITE_CONFIG.faqs as unknown as Prisma.InputJsonValue,
         sectionsJson: DEFAULT_SITE_CONFIG.sections as unknown as Prisma.InputJsonValue,
+        categoriesJson: DEFAULT_SITE_CONFIG.categories as unknown as Prisma.InputJsonValue,
+        aboutJson: DEFAULT_SITE_CONFIG.about as unknown as Prisma.InputJsonValue,
+        contactJson: DEFAULT_SITE_CONFIG.contact as unknown as Prisma.InputJsonValue,
       },
     });
     return this.mapConfigRow(created);
@@ -268,6 +384,9 @@ export class SiteCmsService {
         testimonialsJson: (patch.testimonials ?? current.testimonials) as unknown as Prisma.InputJsonValue,
         faqsJson: (patch.faqs ?? current.faqs) as unknown as Prisma.InputJsonValue,
         sectionsJson: (patch.sections ?? current.sections) as unknown as Prisma.InputJsonValue,
+        categoriesJson: (patch.categories ?? current.categories) as unknown as Prisma.InputJsonValue,
+        aboutJson: (patch.about ?? current.about) as unknown as Prisma.InputJsonValue,
+        contactJson: (patch.contact ?? current.contact) as unknown as Prisma.InputJsonValue,
         version: { increment: 1 },
         updatedById: actorId,
       },
@@ -335,7 +454,15 @@ export class SiteCmsService {
 
   async createSupportSession(
     organizationId: string,
-    dto: { name: string; email: string; topic: string; message: string; source?: string },
+    dto: {
+      name: string;
+      email: string;
+      topic: string;
+      message: string;
+      source?: string;
+      phone?: string;
+      organization?: string;
+    },
   ) {
     const ticketNumber = `MERP-${Math.floor(100000 + Math.random() * 900000)}`;
     const session = await this.prisma.supportSession.create({
@@ -344,6 +471,8 @@ export class SiteCmsService {
         ticketNumber,
         name: dto.name.trim(),
         email: dto.email.trim().toLowerCase(),
+        phone: dto.phone?.trim() || null,
+        organizationName: dto.organization?.trim() || null,
         topic: dto.topic.trim(),
         source: dto.source ?? 'CHAT_WIDGET',
         status: 'QUEUED',
@@ -472,6 +601,169 @@ export class SiteCmsService {
       action: 'support.status_updated',
       resourceType: 'SupportSession',
       resourceId: sessionId,
+      metadata: { status },
+    });
+
+    return updated;
+  }
+
+  async registerCourseWaitlist(
+    organizationId: string,
+    dto: { courseId?: string; courseTitle: string; category?: string; name: string; email: string },
+  ) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const title = dto.courseTitle.trim();
+    const entry = await this.prisma.courseWaitlist.upsert({
+      where: {
+        organizationId_courseTitle_email: {
+          organizationId,
+          courseTitle: title,
+          email: normalizedEmail,
+        },
+      },
+      update: {
+        name: dto.name.trim(),
+        category: dto.category?.trim() ?? undefined,
+        courseId: dto.courseId ?? undefined,
+        status: 'WAITING',
+      },
+      create: {
+        organizationId,
+        courseId: dto.courseId ?? null,
+        courseTitle: title,
+        category: dto.category?.trim() ?? null,
+        name: dto.name.trim(),
+        email: normalizedEmail,
+      },
+    });
+    return {
+      id: entry.id,
+      courseTitle: entry.courseTitle,
+      status: entry.status,
+    };
+  }
+
+  async listCourseWaitlist(organizationId: string, page = 1, limit = 50, q?: string) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.CourseWaitlistWhereInput = {
+      organizationId,
+      ...(q?.trim()
+        ? {
+            OR: [
+              { email: { contains: q.trim(), mode: 'insensitive' } },
+              { name: { contains: q.trim(), mode: 'insensitive' } },
+              { courseTitle: { contains: q.trim(), mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.courseWaitlist.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.courseWaitlist.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
+
+  async submitFeedback(
+    organizationId: string,
+    dto: {
+      name: string;
+      role?: string;
+      track?: string;
+      rating?: number;
+      quote: string;
+      avatarUrl?: string;
+      source?: string;
+    },
+  ) {
+    const entry = await this.prisma.siteFeedback.create({
+      data: {
+        organizationId,
+        name: dto.name.trim(),
+        role: dto.role?.trim() || 'Learner',
+        track: dto.track?.trim() || 'General',
+        rating: dto.rating ?? 5,
+        quote: dto.quote.trim(),
+        avatarUrl: dto.avatarUrl?.trim() || null,
+        source: dto.source ?? 'WEB_PORTAL',
+        status: 'PENDING',
+      },
+    });
+    return {
+      id: entry.id,
+      status: entry.status,
+      createdAt: entry.createdAt,
+    };
+  }
+
+  async listAdminFeedback(organizationId: string, status?: string, page = 1, limit = 50) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.SiteFeedbackWhereInput = {
+      organizationId,
+      ...(status ? { status } : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.siteFeedback.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.siteFeedback.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
+
+  async updateFeedbackStatus(
+    organizationId: string,
+    feedbackId: string,
+    actorId: string,
+    status: 'PENDING' | 'APPROVED' | 'PUBLISHED' | 'ARCHIVED',
+  ) {
+    const existing = await this.prisma.siteFeedback.findFirst({
+      where: { id: feedbackId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Feedback entry not found');
+
+    const updated = await this.prisma.siteFeedback.update({
+      where: { id: feedbackId },
+      data: { status },
+    });
+
+    if (status === 'PUBLISHED') {
+      const config = await this.getOrCreateSiteConfig(organizationId);
+      const alreadyExists = config.testimonials.some(
+        (t) => t.name.toLowerCase() === existing.name.toLowerCase() && t.quote === existing.quote,
+      );
+      if (!alreadyExists) {
+        await this.updateSiteConfig(organizationId, actorId, {
+          testimonials: [
+            {
+              name: existing.name,
+              role: existing.role,
+              track: existing.track,
+              quote: existing.quote,
+              ...(existing.avatarUrl ? { avatarUrl: existing.avatarUrl } : {}),
+              rating: existing.rating,
+              featured: true,
+            },
+            ...config.testimonials,
+          ],
+        });
+      }
+    }
+
+    await this.audit.log({
+      organizationId,
+      actorUserId: actorId,
+      action: 'web_studio.feedback_status_updated',
+      resourceType: 'SiteFeedback',
+      resourceId: feedbackId,
       metadata: { status },
     });
 

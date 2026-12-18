@@ -85,7 +85,30 @@ export declare class AssessmentsController {
         rubricJson: import("@prisma/client/runtime/library").JsonValue | null;
         lessonId: string;
     })[]>;
-    getForStudent(assessmentId: string): Promise<{
+    listForStudentCourse(req: {
+        user: AuthUser;
+    }, courseId: string): Promise<{
+        lesson: {
+            id: string;
+            title: string;
+        };
+        id: string;
+        createdAt: Date;
+        type: import(".prisma/client").$Enums.AssessmentType;
+        title: string;
+        passingScore: number;
+        questions: {
+            id: string;
+            sortOrder: number;
+            prompt: string;
+            optionsJson: import("@prisma/client/runtime/library").JsonValue;
+            points: number;
+        }[];
+        lessonId: string;
+    }[]>;
+    getForStudent(req: {
+        user: AuthUser;
+    }, assessmentId: string): Promise<{
         questions: {
             id: string;
             sortOrder: number;

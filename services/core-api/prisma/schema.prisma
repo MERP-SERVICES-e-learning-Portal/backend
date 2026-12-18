@@ -19,6 +19,7 @@ enum Role {
 
 enum CourseStatus {
   DRAFT
+  COMING_SOON
   PUBLISHED
   ARCHIVED
 }
@@ -182,6 +183,9 @@ model Organization {
   storageObjects   StorageObject[]
   coupons          Coupon[]
   orders           Order[]
+  subscriptions    UserSubscription[]
+  teamLicenses     TeamLicense[]
+  referralCodes    ReferralCode[]
   emailLogs        EmailDeliveryLog[]
   webhooks         WebhookEndpoint[]
   apiKeys          ApiKey[]
@@ -191,6 +195,8 @@ model Organization {
   siteConfig            SiteConfiguration?
   newsletterSubscribers NewsletterSubscriber[]
   supportSessions       SupportSession[]
+  courseWaitlists       CourseWaitlist[]
+  siteFeedbacks         SiteFeedback[]
 
   @@index([slug])
 }
@@ -217,6 +223,10 @@ model User {
   checkerApprovals   ApprovalRequest[]  @relation("ApprovalChecker")
   storageObjects     StorageObject[]
   orders             Order[]
+  subscriptions      UserSubscription[]
+  teamLicenses       TeamLicense[]
+  acceptedSeatInvites TeamSeatInvite[]  @relation("TeamSeatAcceptedBy")
+  referralCode       ReferralCode?
   emailLogs          EmailDeliveryLog[]
   sessions           UserSession[]
 
@@ -248,6 +258,8 @@ model Course {
   enrollments     Enrollment[]
   automationRules AutomationRule[]
   orders          Order[]
+  teamLicenses    TeamLicense[]
+  waitlists       CourseWaitlist[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -576,6 +588,105 @@ model Order {
   @@index([userId])
 }
 
+enum SubscriptionPlanType {
+  MONTHLY_ALL_ACCESS
+  ANNUAL_ALL_ACCESS
+  MERP_500_COHORT
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum TeamInviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+model UserSubscription {
+  id                 String               @id @default(uuid()) @db.Uuid
+  organizationId     String               @db.Uuid
+  userId             String               @db.Uuid
+  planType           SubscriptionPlanType
+  status             SubscriptionStatus   @default(ACTIVE)
+  provider           String               @default("PAYSTACK")
+  providerSubId      String?              @unique
+  amountCents        Int
+  currency           String               @default("NGN")
+  currentPeriodStart DateTime             @default(now())
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean              @default(false)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, userId, status])
+  @@index([organizationId, status, currentPeriodEnd])
+}
+
+model TeamLicense {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  buyerUserId    String       @db.Uuid
+  companyName    String
+  courseId       String?      @db.Uuid
+  totalSeats     Int
+  usedSeats      Int          @default(0)
+  amountCents    Int
+  currency       String       @default("NGN")
+  status         OrderStatus  @default(PENDING)
+  providerRef    String?      @unique
+  paidAt         DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  buyer        User             @relation(fields: [buyerUserId], references: [id], onDelete: Restrict)
+  course       Course?          @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  invites      TeamSeatInvite[]
+
+  @@index([organizationId, buyerUserId])
+  @@index([organizationId, status])
+}
+
+model TeamSeatInvite {
+  id               String           @id @default(uuid()) @db.Uuid
+  licenseId        String           @db.Uuid
+  email            String
+  token            String           @unique
+  status           TeamInviteStatus @default(PENDING)
+  acceptedByUserId String?          @db.Uuid
+  acceptedAt       DateTime?
+  createdAt        DateTime         @default(now())
+
+  license    TeamLicense @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  acceptedBy User?       @relation("TeamSeatAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([licenseId, email])
+  @@index([email, status])
+}
+
+model ReferralCode {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  userId         String   @unique @db.Uuid
+  code           String   @unique
+  creditCents    Int      @default(0)
+  totalReferrals Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, code])
+}
+
 model EmailDeliveryLog {
   id             String        @id @default(uuid()) @db.Uuid
   organizationId String        @db.Uuid
@@ -771,6 +882,9 @@ model SiteConfiguration {
   testimonialsJson Json
   faqsJson         Json
   sectionsJson     Json
+  categoriesJson   Json?
+  aboutJson        Json?
+  contactJson      Json?
   version          Int          @default(1)
   updatedById      String?      @db.Uuid
   createdAt        DateTime     @default(now())
@@ -799,9 +913,11 @@ model SupportSession {
   id             String           @id @default(uuid()) @db.Uuid
   organizationId String           @db.Uuid
   ticketNumber   String           @unique
-  name           String
-  email          String
-  topic          String
+  name             String
+  email            String
+  phone            String?
+  organizationName String?
+  topic            String
   source         String           @default("CHAT_WIDGET")
   status         String           @default("QUEUED")
   assignedToId   String?          @db.Uuid
@@ -826,4 +942,42 @@ model SupportMessage {
   session    SupportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+}
+
+model CourseWaitlist {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  courseId       String?      @db.Uuid
+  courseTitle    String
+  category       String?
+  name           String
+  email          String
+  status         String       @default("WAITING")
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course         Course?      @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, courseTitle, email])
+  @@index([organizationId, createdAt])
+  @@index([courseId])
+}
+
+model SiteFeedback {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  role           String       @default("Learner")
+  track          String       @default("General")
+  rating         Int          @default(5)
+  quote          String
+  avatarUrl      String?
+  source         String       @default("WEB_PORTAL")
+  status         String       @default("PENDING")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, createdAt])
 }

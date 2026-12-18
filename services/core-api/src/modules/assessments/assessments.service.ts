@@ -48,10 +48,13 @@ export class AssessmentsService {
     });
   }
 
-  /** Student-safe assessment view that omits correctAnswer. */
-  async getAssessmentForStudent(assessmentId: string) {
-    const assessment = await this.prisma.assessment.findUnique({
-      where: { id: assessmentId },
+  /** Student-safe assessment view scoped to organization that omits correctAnswer. */
+  async getAssessmentForStudent(organizationId: string, assessmentId: string) {
+    const assessment = await this.prisma.assessment.findFirst({
+      where: {
+        id: assessmentId,
+        lesson: { module: { course: { organizationId } } },
+      },
       include: {
         questions: {
           orderBy: { sortOrder: 'asc' },
@@ -61,6 +64,33 @@ export class AssessmentsService {
     });
     if (!assessment) throw new NotFoundException('Assessment not found');
     return assessment;
+  }
+
+  /** Student-safe list of assessments for a published course (omits correctAnswer & rubricJson). */
+  async listCourseAssessmentsForStudent(organizationId: string, courseId: string) {
+    return this.prisma.assessment.findMany({
+      where: {
+        lesson: {
+          module: {
+            course: { id: courseId, organizationId, status: 'PUBLISHED' },
+          },
+        },
+      },
+      select: {
+        id: true,
+        lessonId: true,
+        title: true,
+        type: true,
+        passingScore: true,
+        createdAt: true,
+        lesson: { select: { id: true, title: true } },
+        questions: {
+          orderBy: { sortOrder: 'asc' },
+          select: { id: true, prompt: true, optionsJson: true, points: true, sortOrder: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   async listSubmissions(organizationId: string, assessmentId: string) {

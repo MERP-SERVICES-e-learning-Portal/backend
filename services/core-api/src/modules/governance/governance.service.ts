@@ -172,9 +172,22 @@ export class GovernanceService {
       case GovernanceActionType.ARCHIVE_COURSE:
         await tx.course.update({ where: { id: targetId }, data: { status: CourseStatus.ARCHIVED } });
         break;
-      case GovernanceActionType.DELETE_COURSE:
-        await tx.course.delete({ where: { id: targetId } });
+      case GovernanceActionType.DELETE_COURSE: {
+        const [enrollmentCount, orderCount] = await Promise.all([
+          tx.enrollment.count({ where: { courseId: targetId } }),
+          tx.order.count({ where: { courseId: targetId } }),
+        ]);
+        if (enrollmentCount > 0 || orderCount > 0) {
+          // Preserve student progress, certificates, and financial history by archiving instead of hard-deleting.
+          await tx.course.update({
+            where: { id: targetId },
+            data: { status: CourseStatus.ARCHIVED },
+          });
+        } else {
+          await tx.course.delete({ where: { id: targetId } });
+        }
         break;
+      }
       case GovernanceActionType.SUSPEND_USER:
         await tx.user.update({ where: { id: targetId }, data: { isActive: false } });
         await this.redis.markUserSuspended(targetId, 900);

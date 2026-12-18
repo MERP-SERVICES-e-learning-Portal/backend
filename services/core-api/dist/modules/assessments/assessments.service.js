@@ -44,9 +44,12 @@ let AssessmentsService = class AssessmentsService {
             include: { questions: { orderBy: { sortOrder: 'asc' } } },
         });
     }
-    async getAssessmentForStudent(assessmentId) {
-        const assessment = await this.prisma.assessment.findUnique({
-            where: { id: assessmentId },
+    async getAssessmentForStudent(organizationId, assessmentId) {
+        const assessment = await this.prisma.assessment.findFirst({
+            where: {
+                id: assessmentId,
+                lesson: { module: { course: { organizationId } } },
+            },
             include: {
                 questions: {
                     orderBy: { sortOrder: 'asc' },
@@ -57,6 +60,31 @@ let AssessmentsService = class AssessmentsService {
         if (!assessment)
             throw new common_1.NotFoundException('Assessment not found');
         return assessment;
+    }
+    async listCourseAssessmentsForStudent(organizationId, courseId) {
+        return this.prisma.assessment.findMany({
+            where: {
+                lesson: {
+                    module: {
+                        course: { id: courseId, organizationId, status: 'PUBLISHED' },
+                    },
+                },
+            },
+            select: {
+                id: true,
+                lessonId: true,
+                title: true,
+                type: true,
+                passingScore: true,
+                createdAt: true,
+                lesson: { select: { id: true, title: true } },
+                questions: {
+                    orderBy: { sortOrder: 'asc' },
+                    select: { id: true, prompt: true, optionsJson: true, points: true, sortOrder: true },
+                },
+            },
+            orderBy: { createdAt: 'desc' },
+        });
     }
     async listSubmissions(organizationId, assessmentId) {
         return this.prisma.submission.findMany({

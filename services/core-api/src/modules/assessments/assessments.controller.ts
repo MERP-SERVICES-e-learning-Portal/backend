@@ -93,9 +93,20 @@ export class AssessmentsController {
     return this.assessmentsService.listCourseAssessments(req.user.organizationId, courseId);
   }
 
+  @Get('courses/:courseId/student')
+  listForStudentCourse(@Req() req: { user: AuthUser }, @Param('courseId') courseId: string) {
+    return this.assessmentsService.listCourseAssessmentsForStudent(
+      req.user.organizationId,
+      courseId,
+    );
+  }
+
   @Get(':assessmentId')
-  getForStudent(@Param('assessmentId') assessmentId: string) {
-    return this.assessmentsService.getAssessmentForStudent(assessmentId);
+  getForStudent(@Req() req: { user: AuthUser }, @Param('assessmentId') assessmentId: string) {
+    return this.assessmentsService.getAssessmentForStudent(
+      req.user.organizationId,
+      assessmentId,
+    );
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)

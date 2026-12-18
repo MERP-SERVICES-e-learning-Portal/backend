@@ -74,6 +74,8 @@ export class CoursesService {
       if (updated.count === 0) {
         throw new ConflictException('Course was modified concurrently; please refresh.');
       }
+      await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+      await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
       return this.prisma.course.findUniqueOrThrow({ where: { id: courseId } });
     }
 
@@ -206,12 +208,38 @@ export class CoursesService {
     return fallback.id;
   }
 
+  async listPublicCatalog(organizationId: string, page = 1, limit = 50) {
+    const skip = (page - 1) * limit;
+    const where = {
+      organizationId,
+      status: { in: [CourseStatus.PUBLISHED, CourseStatus.COMING_SOON] },
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.course.findMany({
+        where,
+        include: {
+          instructor: { select: { id: true, fullName: true } },
+          modules: {
+            orderBy: { sortOrder: 'asc' },
+            include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+          },
+          _count: { select: { enrollments: true, modules: true } },
+        },
+        orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.course.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
+
   async getPublicCourseByIdOrSlug(organizationId: string, idOrSlug: string) {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
     const course = await this.prisma.course.findFirst({
       where: {
         organizationId,
-        status: CourseStatus.PUBLISHED,
+        status: { in: [CourseStatus.PUBLISHED, CourseStatus.COMING_SOON] },
         ...(isUuid ? { OR: [{ id: idOrSlug }, { slug: idOrSlug }] } : { slug: idOrSlug }),
       },
       include: {
@@ -242,16 +270,33 @@ export class CoursesService {
     return course;
   }
 
-  async updateCourseStatus(organizationId: string, courseId: string, status: CourseStatus) {
+  async updateCourseStatus(
+    organizationId: string,
+    courseId: string,
+    status: CourseStatus,
+    actorRole?: Role,
+  ) {
     const existing = await this.prisma.course.findFirst({
       where: { id: courseId, organizationId },
     });
     if (!existing) throw new NotFoundException('Course not found');
 
-    return this.prisma.course.update({
+    if (
+      (status === CourseStatus.PUBLISHED || status === CourseStatus.ARCHIVED) &&
+      actorRole !== Role.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException(
+        `Direct transition to ${status} requires Super Admin approval. Submit a governance request instead.`,
+      );
+    }
+
+    const updated = await this.prisma.course.update({
       where: { id: courseId },
-      data: { status },
+      data: { status, version: { increment: 1 } },
     });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+    await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+    return updated;
   }
 
   async searchCourses(organizationId: string, query: string) {
@@ -313,11 +358,35 @@ export class CoursesService {
     if (!lesson) throw new NotFoundException('Lesson not found');
 
     if (role === Role.STUDENT && !lesson.isPreview) {
-      const enrolled = await this.prisma.enrollment.findUnique({
-        where: { userId_courseId: { userId, courseId: lesson.module.courseId } },
-      });
-      if (!enrolled) {
-        throw new ForbiddenException('Enrollment required to stream this lesson');
+      const [enrolled, activeSub, activeSeat] = await Promise.all([
+        this.prisma.enrollment.findUnique({
+          where: { userId_courseId: { userId, courseId: lesson.module.courseId } },
+          select: { id: true },
+        }),
+        this.prisma.userSubscription.findFirst({
+          where: {
+            organizationId,
+            userId,
+            status: 'ACTIVE',
+            currentPeriodEnd: { gt: new Date() },
+          },
+          select: { id: true },
+        }),
+        this.prisma.teamSeatInvite.findFirst({
+          where: {
+            acceptedByUserId: userId,
+            status: 'ACCEPTED',
+            license: {
+              organizationId,
+              status: 'PAID',
+              OR: [{ courseId: null }, { courseId: lesson.module.courseId }],
+            },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (!enrolled && !activeSub && !activeSeat) {
+        throw new ForbiddenException('Enrollment, All-Access Pass, or Team Seat required to stream this lesson');
       }
     }
 
@@ -326,12 +395,18 @@ export class CoursesService {
       orderBy: { createdAt: 'desc' },
     });
     if (!asset) throw new NotFoundException('No media asset found for this lesson');
+    const hlsManifestUrl = asset.hlsManifest
+      ? await this.s3.createPresignedDownload(asset.hlsManifest, 300)
+      : null;
+    const rawPlaybackUrl =
+      !hlsManifestUrl && asset.s3RawKey
+        ? await this.s3.createPresignedDownload(asset.s3RawKey, 300)
+        : null;
     return {
       mediaAssetId: asset.id,
       status: asset.status,
-      hlsManifestUrl: asset.hlsManifest
-        ? await this.s3.createPresignedDownload(asset.hlsManifest, 300)
-        : null,
+      url: hlsManifestUrl ?? rawPlaybackUrl,
+      hlsManifestUrl,
       vttUrl: asset.vttKey ? await this.s3.createPresignedDownload(asset.vttKey, 300) : null,
     };
   }
@@ -381,9 +456,27 @@ export class CoursesService {
   async deleteModule(organizationId: string, moduleId: string) {
     const mod = await this.prisma.module.findFirst({
       where: { id: moduleId, course: { organizationId } },
+      include: { lessons: { select: { id: true } } },
     });
     if (!mod) throw new NotFoundException('Module not found');
+
+    const lessonIds = mod.lessons.map((l) => l.id);
+    if (lessonIds.length > 0) {
+      const [progressCount, submissionCount] = await Promise.all([
+        this.prisma.lessonProgress.count({ where: { lessonId: { in: lessonIds } } }),
+        this.prisma.submission.count({
+          where: { assessment: { lessonId: { in: lessonIds } } },
+        }),
+      ]);
+      if (progressCount > 0 || submissionCount > 0) {
+        throw new ConflictException(
+          'Cannot delete module with active student progress or assessment submissions; archive the course instead.',
+        );
+      }
+    }
+
     await this.prisma.module.delete({ where: { id: moduleId } });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
     return { deleted: true };
   }
 
@@ -404,7 +497,61 @@ export class CoursesService {
       where: { id: lessonId, module: { course: { organizationId } } },
     });
     if (!lesson) throw new NotFoundException('Lesson not found');
+
+    const [progressCount, submissionCount] = await Promise.all([
+      this.prisma.lessonProgress.count({ where: { lessonId } }),
+      this.prisma.submission.count({ where: { assessment: { lessonId } } }),
+    ]);
+    if (progressCount > 0 || submissionCount > 0) {
+      throw new ConflictException(
+        'Cannot delete lesson with active student progress or assessment submissions; archive the course instead.',
+      );
+    }
+
     await this.prisma.lesson.delete({ where: { id: lessonId } });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
     return { deleted: true };
+  }
+
+  async askLessonTutor(
+    organizationId: string,
+    userId: string,
+    courseId: string,
+    question: string,
+  ) {
+    const course = await this.prisma.course.findFirst({
+      where: { id: courseId, organizationId, status: CourseStatus.PUBLISHED },
+      select: { id: true, title: true },
+    });
+    if (!course) throw new NotFoundException('Published course not found');
+
+    const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const aiSecret = process.env.AI_INTERNAL_SECRET || 'dev-internal-ai-secret';
+    try {
+      const res = await fetch(`${aiUrl}/ai/tutor/ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Internal-Api-Key': aiSecret,
+        },
+        body: JSON.stringify({
+          course_id: courseId,
+          user_id: userId,
+          question,
+        }),
+      });
+      if (!res.ok) {
+        return {
+          answer: `AI Tutor is temporarily unavailable (HTTP ${res.status}). Review the lesson notes for "${course.title}".`,
+          citations: [],
+        };
+      }
+      return (await res.json()) as { answer: string; citations?: unknown[] };
+    } catch {
+      return {
+        answer: `AI Tutor could not be reached right now. Review the lesson notes for "${course.title}" and try again shortly.`,
+        citations: [],
+      };
+    }
   }
 }

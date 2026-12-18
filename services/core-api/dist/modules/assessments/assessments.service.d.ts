@@ -34,7 +34,7 @@ export declare class AssessmentsService {
         rubricJson: Prisma.JsonValue | null;
         lessonId: string;
     }>;
-    getAssessmentForStudent(assessmentId: string): Promise<{
+    getAssessmentForStudent(organizationId: string, assessmentId: string): Promise<{
         questions: {
             id: string;
             sortOrder: number;
@@ -52,6 +52,25 @@ export declare class AssessmentsService {
         rubricJson: Prisma.JsonValue | null;
         lessonId: string;
     }>;
+    listCourseAssessmentsForStudent(organizationId: string, courseId: string): Promise<{
+        lesson: {
+            id: string;
+            title: string;
+        };
+        id: string;
+        createdAt: Date;
+        type: import(".prisma/client").$Enums.AssessmentType;
+        title: string;
+        passingScore: number;
+        questions: {
+            id: string;
+            sortOrder: number;
+            prompt: string;
+            optionsJson: Prisma.JsonValue;
+            points: number;
+        }[];
+        lessonId: string;
+    }[]>;
     listSubmissions(organizationId: string, assessmentId: string): Promise<({
         enrollment: {
             user: {

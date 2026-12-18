@@ -105,7 +105,7 @@ export declare class EnrollmentsService {
         lastActivityAt: Date;
         lastNudgedAt: Date | null;
     }>;
-    recordProgress(userId: string, enrollmentId: string, lessonId: string, watchedSeconds: number): Promise<{
+    recordProgress(userId: string, enrollmentId: string, lessonId: string, watchedSeconds: number, completed?: boolean): Promise<{
         progress: {
             id: string;
             isCompleted: boolean;

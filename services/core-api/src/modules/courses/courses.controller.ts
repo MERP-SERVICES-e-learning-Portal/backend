@@ -100,6 +100,11 @@ class CreateLessonDto {
   isPreview?: boolean;
 }
 
+class AskTutorDto {
+  @IsString()
+  question!: string;
+}
+
 class RegisterMediaDto {
   @IsString()
   s3RawKey!: string;
@@ -215,7 +220,12 @@ export class CoursesController {
     @Param('courseId') courseId: string,
     @Body() dto: UpdateCourseStatusDto,
   ) {
-    return this.coursesService.updateCourseStatus(req.user.organizationId, courseId, dto.status);
+    return this.coursesService.updateCourseStatus(
+      req.user.organizationId,
+      courseId,
+      dto.status,
+      req.user.role,
+    );
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
@@ -325,6 +335,20 @@ export class CoursesController {
       lessonId,
     );
   }
+
+  @Post(':courseId/tutor/ask')
+  askTutor(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: AskTutorDto,
+  ) {
+    return this.coursesService.askLessonTutor(
+      req.user.organizationId,
+      req.user.sub,
+      courseId,
+      dto.question,
+    );
+  }
 }
 
 @ApiTags('Public Course Catalog')
@@ -338,7 +362,7 @@ export class PublicCoursesController {
     @Query('org') org?: string,
   ) {
     const orgId = await this.coursesService.resolvePublicOrganizationId(org);
-    return this.coursesService.listPublishedCourses(orgId, query.page, query.limit);
+    return this.coursesService.listPublicCatalog(orgId, query.page, query.limit);
   }
 
   @Get('search')

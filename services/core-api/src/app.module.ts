@@ -22,6 +22,9 @@ import { CertificatesController } from './modules/certificates/certificates.cont
 import { CertificatesService } from './modules/certificates/certificates.service';
 import { CommerceController } from './modules/commerce/commerce.controller';
 import { CommerceService } from './modules/commerce/commerce.service';
+import { CommercialPlansService } from './modules/commerce/commercial-plans.service';
+import { PaystackProvider } from './modules/commerce/providers/paystack.provider';
+import { StripeProvider } from './modules/commerce/providers/stripe.provider';
 import { CoursesController, PublicCoursesController } from './modules/courses/courses.controller';
 import { AdminWebStudioController } from './modules/site-cms/admin-web-studio.controller';
 import { PublicSiteController } from './modules/site-cms/public-site.controller';
@@ -92,6 +95,9 @@ import { VerificationService } from './modules/verification/verification.service
     CertificatePdfService,
     CertificatesService,
     CommerceService,
+    CommercialPlansService,
+    PaystackProvider,
+    StripeProvider,
     AutomationService,
     OutboxService,
     VerificationService,

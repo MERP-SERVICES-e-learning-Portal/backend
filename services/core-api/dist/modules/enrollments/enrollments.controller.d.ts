@@ -2,6 +2,7 @@ import { AuthUser } from '../../common/guards/auth.guard';
 import { EnrollmentsService } from './enrollments.service';
 declare class HeartbeatDto {
     watchedSeconds: number;
+    completed?: boolean;
 }
 export declare class EnrollmentsController {
     private readonly enrollmentsService;
