@@ -298,11 +298,35 @@ let CoursesService = class CoursesService {
         if (!lesson)
             throw new common_1.NotFoundException('Lesson not found');
         if (role === client_1.Role.STUDENT && !lesson.isPreview) {
-            const enrolled = await this.prisma.enrollment.findUnique({
-                where: { userId_courseId: { userId, courseId: lesson.module.courseId } },
-            });
-            if (!enrolled) {
-                throw new common_1.ForbiddenException('Enrollment required to stream this lesson');
+            const [enrolled, activeSub, activeSeat] = await Promise.all([
+                this.prisma.enrollment.findUnique({
+                    where: { userId_courseId: { userId, courseId: lesson.module.courseId } },
+                    select: { id: true },
+                }),
+                this.prisma.userSubscription.findFirst({
+                    where: {
+                        organizationId,
+                        userId,
+                        status: 'ACTIVE',
+                        currentPeriodEnd: { gt: new Date() },
+                    },
+                    select: { id: true },
+                }),
+                this.prisma.teamSeatInvite.findFirst({
+                    where: {
+                        acceptedByUserId: userId,
+                        status: 'ACCEPTED',
+                        license: {
+                            organizationId,
+                            status: 'PAID',
+                            OR: [{ courseId: null }, { courseId: lesson.module.courseId }],
+                        },
+                    },
+                    select: { id: true },
+                }),
+            ]);
+            if (!enrolled && !activeSub && !activeSeat) {
+                throw new common_1.ForbiddenException('Enrollment, All-Access Pass, or Team Seat required to stream this lesson');
             }
         }
         const asset = await this.prisma.mediaAsset.findFirst({

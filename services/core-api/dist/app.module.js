@@ -31,6 +31,9 @@ const certificates_controller_1 = require("./modules/certificates/certificates.c
 const certificates_service_1 = require("./modules/certificates/certificates.service");
 const commerce_controller_1 = require("./modules/commerce/commerce.controller");
 const commerce_service_1 = require("./modules/commerce/commerce.service");
+const commercial_plans_service_1 = require("./modules/commerce/commercial-plans.service");
+const paystack_provider_1 = require("./modules/commerce/providers/paystack.provider");
+const stripe_provider_1 = require("./modules/commerce/providers/stripe.provider");
 const courses_controller_1 = require("./modules/courses/courses.controller");
 const admin_web_studio_controller_1 = require("./modules/site-cms/admin-web-studio.controller");
 const public_site_controller_1 = require("./modules/site-cms/public-site.controller");
@@ -104,6 +107,9 @@ exports.AppModule = AppModule = __decorate([
             certificate_pdf_service_1.CertificatePdfService,
             certificates_service_1.CertificatesService,
             commerce_service_1.CommerceService,
+            commercial_plans_service_1.CommercialPlansService,
+            paystack_provider_1.PaystackProvider,
+            stripe_provider_1.StripeProvider,
             automation_service_1.AutomationService,
             outbox_service_1.OutboxService,
             verification_service_1.VerificationService,

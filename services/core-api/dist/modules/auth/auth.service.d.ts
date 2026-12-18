@@ -34,22 +34,22 @@ export declare class AuthService {
     }>;
     getProfile(userId: string): Promise<{
         id: string;
-        organizationId: string;
         createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        email: string;
+        organizationId: string;
         role: import(".prisma/client").$Enums.Role;
+        email: string;
         fullName: string;
         verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
     }>;
     updateProfile(userId: string, fullName: string): Promise<{
         id: string;
         organizationId: string;
-        email: string;
         role: import(".prisma/client").$Enums.Role;
+        email: string;
         fullName: string;
     }>;
     changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{
@@ -61,10 +61,10 @@ export declare class AuthService {
     listSessions(userId: string): Promise<{
         id: string;
         createdAt: Date;
-        expiresAt: Date;
         ipAddress: string | null;
         userAgent: string | null;
         lastActiveAt: Date;
+        expiresAt: Date;
     }[]>;
     revokeSession(userId: string, sessionId: string): Promise<{
         revoked: boolean;

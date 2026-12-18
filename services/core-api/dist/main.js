@@ -54,7 +54,12 @@ async function bootstrap() {
         hsts: { maxAge: 31536000, includeSubDomains: true },
         crossOriginResourcePolicy: { policy: 'cross-origin' },
     }));
-    app.use((0, express_1.json)({ limit: '1mb' }));
+    app.use((0, express_1.json)({
+        limit: '1mb',
+        verify: (req, _res, buf) => {
+            req.rawBody = buf;
+        },
+    }));
     app.use((0, express_1.urlencoded)({ extended: true, limit: '1mb' }));
     app.enableCors({
         origin: (origin, callback) => {

@@ -49,14 +49,14 @@ export declare class AuthController {
         user: AuthUser;
     }): Promise<{
         id: string;
-        organizationId: string;
         createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        email: string;
+        organizationId: string;
         role: import(".prisma/client").$Enums.Role;
+        email: string;
         fullName: string;
         verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
     }>;
@@ -65,8 +65,8 @@ export declare class AuthController {
     }, dto: UpdateProfileDto): Promise<{
         id: string;
         organizationId: string;
-        email: string;
         role: import(".prisma/client").$Enums.Role;
+        email: string;
         fullName: string;
     }>;
     changePassword(req: {
@@ -79,10 +79,10 @@ export declare class AuthController {
     }): Promise<{
         id: string;
         createdAt: Date;
-        expiresAt: Date;
         ipAddress: string | null;
         userAgent: string | null;
         lastActiveAt: Date;
+        expiresAt: Date;
     }[]>;
     revokeSession(req: {
         user: AuthUser;
