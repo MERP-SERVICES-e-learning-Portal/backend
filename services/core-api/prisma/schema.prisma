@@ -193,6 +193,7 @@ model Organization {
   newsletterSubscribers NewsletterSubscriber[]
   supportSessions       SupportSession[]
   courseWaitlists       CourseWaitlist[]
+  siteFeedbacks         SiteFeedback[]
 
   @@index([slug])
 }
@@ -775,6 +776,8 @@ model SiteConfiguration {
   faqsJson         Json
   sectionsJson     Json
   categoriesJson   Json?
+  aboutJson        Json?
+  contactJson      Json?
   version          Int          @default(1)
   updatedById      String?      @db.Uuid
   createdAt        DateTime     @default(now())
@@ -803,9 +806,11 @@ model SupportSession {
   id             String           @id @default(uuid()) @db.Uuid
   organizationId String           @db.Uuid
   ticketNumber   String           @unique
-  name           String
-  email          String
-  topic          String
+  name             String
+  email            String
+  phone            String?
+  organizationName String?
+  topic            String
   source         String           @default("CHAT_WIDGET")
   status         String           @default("QUEUED")
   assignedToId   String?          @db.Uuid
@@ -849,4 +854,23 @@ model CourseWaitlist {
   @@unique([organizationId, courseTitle, email])
   @@index([organizationId, createdAt])
   @@index([courseId])
+}
+
+model SiteFeedback {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  role           String       @default("Learner")
+  track          String       @default("General")
+  rating         Int          @default(5)
+  quote          String
+  avatarUrl      String?
+  source         String       @default("WEB_PORTAL")
+  status         String       @default("PENDING")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, createdAt])
 }

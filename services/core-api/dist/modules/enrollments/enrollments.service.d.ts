@@ -5,22 +5,22 @@ export declare class EnrollmentsService {
     enroll(organizationId: string, userId: string, courseId: string): Promise<{
         id: string;
         status: import(".prisma/client").$Enums.EnrollmentStatus;
-        userId: string;
         courseId: string;
+        completedAt: Date | null;
+        userId: string;
         progressPct: number;
         engagementTier: number;
         engagementRisk: import(".prisma/client").$Enums.EngagementRisk;
         enrolledAt: Date;
-        completedAt: Date | null;
         lastActivityAt: Date;
         lastNudgedAt: Date | null;
     }>;
     listMyEnrollments(userId: string): Promise<({
         course: {
             id: string;
-            title: string;
-            slug: string;
             description: string;
+            slug: string;
+            title: string;
         };
         certificate: {
             verificationHash: string;
@@ -29,13 +29,13 @@ export declare class EnrollmentsService {
     } & {
         id: string;
         status: import(".prisma/client").$Enums.EnrollmentStatus;
-        userId: string;
         courseId: string;
+        completedAt: Date | null;
+        userId: string;
         progressPct: number;
         engagementTier: number;
         engagementRisk: import(".prisma/client").$Enums.EngagementRisk;
         enrolledAt: Date;
-        completedAt: Date | null;
         lastActivityAt: Date;
         lastNudgedAt: Date | null;
     })[]>;
@@ -47,43 +47,43 @@ export declare class EnrollmentsService {
                 lessons: {
                     id: string;
                     createdAt: Date;
-                    title: string;
                     updatedAt: Date;
-                    moduleId: string;
+                    title: string;
                     sortOrder: number;
+                    moduleId: string;
                     durationSeconds: number;
                     isPreview: boolean;
                 }[];
                 id: string;
                 createdAt: Date;
+                updatedAt: Date;
                 courseId: string;
                 title: string;
-                updatedAt: Date;
                 sortOrder: number;
                 unlockAfter: number;
             }[];
             id: string;
-            createdAt: Date;
             organizationId: string;
             version: number;
-            category: string;
-            status: import(".prisma/client").$Enums.CourseStatus;
-            instructorId: string;
-            title: string;
-            slug: string;
+            createdAt: Date;
+            updatedAt: Date;
             description: string;
+            status: import(".prisma/client").$Enums.CourseStatus;
+            category: string;
+            slug: string;
+            title: string;
+            instructorId: string;
             passingScore: number;
             priceCents: number;
             currency: string;
-            updatedAt: Date;
         };
         lessonProgress: {
             id: string;
+            updatedAt: Date;
             isCompleted: boolean;
             enrollmentId: string;
-            updatedAt: Date;
-            lessonId: string;
             completedAt: Date | null;
+            lessonId: string;
             watchedSeconds: number;
         }[];
         certificate: {
@@ -95,24 +95,24 @@ export declare class EnrollmentsService {
         } | null;
         id: string;
         status: import(".prisma/client").$Enums.EnrollmentStatus;
-        userId: string;
         courseId: string;
+        completedAt: Date | null;
+        userId: string;
         progressPct: number;
         engagementTier: number;
         engagementRisk: import(".prisma/client").$Enums.EngagementRisk;
         enrolledAt: Date;
-        completedAt: Date | null;
         lastActivityAt: Date;
         lastNudgedAt: Date | null;
     }>;
     recordProgress(userId: string, enrollmentId: string, lessonId: string, watchedSeconds: number, completed?: boolean): Promise<{
         progress: {
             id: string;
+            updatedAt: Date;
             isCompleted: boolean;
             enrollmentId: string;
-            updatedAt: Date;
-            lessonId: string;
             completedAt: Date | null;
+            lessonId: string;
             watchedSeconds: number;
         };
         progressPct: number;

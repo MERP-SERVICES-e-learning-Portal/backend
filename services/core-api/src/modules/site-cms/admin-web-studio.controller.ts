@@ -34,6 +34,19 @@ class UpdateWebStudioDto {
   @IsOptional()
   @IsArray()
   categories?: SiteConfigPayload['categories'];
+
+  @IsOptional()
+  @IsObject()
+  about?: SiteConfigPayload['about'];
+
+  @IsOptional()
+  @IsObject()
+  contact?: SiteConfigPayload['contact'];
+}
+
+class UpdateFeedbackStatusDto {
+  @IsIn(['PENDING', 'APPROVED', 'PUBLISHED', 'ARCHIVED'])
+  status!: 'PENDING' | 'APPROVED' | 'PUBLISHED' | 'ARCHIVED';
 }
 
 class AdminReplyDto {
@@ -130,5 +143,23 @@ export class AdminWebStudioController {
       req.user.sub,
       dto.status,
     );
+  }
+
+  @Get('feedback')
+  listFeedback(
+    @Req() req: { user: AuthUser },
+    @Query() query: PaginationQueryDto,
+    @Query('status') status?: string,
+  ) {
+    return this.siteCms.listAdminFeedback(req.user.organizationId, status, query.page, query.limit);
+  }
+
+  @Patch('feedback/:id')
+  updateFeedbackStatus(
+    @Req() req: { user: AuthUser },
+    @Param('id') id: string,
+    @Body() dto: UpdateFeedbackStatusDto,
+  ) {
+    return this.siteCms.updateFeedbackStatus(req.user.organizationId, id, req.user.sub, dto.status);
   }
 }
