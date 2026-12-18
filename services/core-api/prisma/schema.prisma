@@ -233,7 +233,7 @@ model Course {
   status         CourseStatus @default(DRAFT)
   passingScore   Int          @default(70)
   priceCents     Int          @default(0)
-  currency       String       @default("USD")
+  currency       String       @default("NGN")
   category       String       @default("Engineering")
   version        Int          @default(1)
   createdAt      DateTime     @default(now())

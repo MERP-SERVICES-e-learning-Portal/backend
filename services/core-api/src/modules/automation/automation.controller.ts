@@ -41,6 +41,27 @@ export class AutomationController {
     return jobs.map((j) => ({ id: j.id, name: j.name, data: j.data, timestamp: j.timestamp }));
   }
 
+  @Post('dlq/:jobId/retry')
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  async retryDeadLetterJob(@Param('jobId') jobId: string) {
+    const dlq = this.redis.queues[QUEUE_NAMES.DEAD_LETTER];
+    const job = await dlq.getJob(jobId);
+    if (!job) {
+      return { retried: false, reason: 'DLQ job not found' };
+    }
+    const payload = (job.data || {}) as {
+      sourceQueue?: string;
+      jobName?: string;
+      data?: Record<string, unknown>;
+    };
+    const targetQueue =
+      (payload.sourceQueue && this.redis.queues[payload.sourceQueue]) ||
+      this.redis.queues[QUEUE_NAMES.AUTOMATION];
+    await targetQueue.add(payload.jobName || 'dlq.retry', payload.data || job.data);
+    await job.remove();
+    return { retried: true, jobId };
+  }
+
   @Post('courses/:courseId/rules')
   createRule(
     @Req() req: { user: AuthUser },
