@@ -294,4 +294,76 @@ export class CoursesService {
       vttUrl: asset.vttKey ? await this.s3.createPresignedDownload(asset.vttKey, 300) : null,
     };
   }
+
+  async reorderModules(organizationId: string, courseId: string, moduleIds: string[]) {
+    const course = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
+    if (!course) throw new NotFoundException('Course not found');
+    await this.prisma.$transaction(
+      moduleIds.map((id, idx) =>
+        this.prisma.module.updateMany({
+          where: { id, courseId },
+          data: { sortOrder: idx + 1 },
+        }),
+      ),
+    );
+    return { ok: true };
+  }
+
+  async reorderLessons(organizationId: string, moduleId: string, lessonIds: string[]) {
+    const mod = await this.prisma.module.findFirst({
+      where: { id: moduleId, course: { organizationId } },
+    });
+    if (!mod) throw new NotFoundException('Module not found');
+    await this.prisma.$transaction(
+      lessonIds.map((id, idx) =>
+        this.prisma.lesson.updateMany({
+          where: { id, moduleId },
+          data: { sortOrder: idx + 1 },
+        }),
+      ),
+    );
+    return { ok: true };
+  }
+
+  async updateModule(
+    organizationId: string,
+    moduleId: string,
+    dto: Partial<{ title: string; sortOrder: number; unlockAfter: number }>,
+  ) {
+    const mod = await this.prisma.module.findFirst({
+      where: { id: moduleId, course: { organizationId } },
+    });
+    if (!mod) throw new NotFoundException('Module not found');
+    return this.prisma.module.update({ where: { id: moduleId }, data: dto });
+  }
+
+  async deleteModule(organizationId: string, moduleId: string) {
+    const mod = await this.prisma.module.findFirst({
+      where: { id: moduleId, course: { organizationId } },
+    });
+    if (!mod) throw new NotFoundException('Module not found');
+    await this.prisma.module.delete({ where: { id: moduleId } });
+    return { deleted: true };
+  }
+
+  async updateLesson(
+    organizationId: string,
+    lessonId: string,
+    dto: Partial<{ title: string; sortOrder: number; durationSeconds: number; isPreview: boolean }>,
+  ) {
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { course: { organizationId } } },
+    });
+    if (!lesson) throw new NotFoundException('Lesson not found');
+    return this.prisma.lesson.update({ where: { id: lessonId }, data: dto });
+  }
+
+  async deleteLesson(organizationId: string, lessonId: string) {
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, module: { course: { organizationId } } },
+    });
+    if (!lesson) throw new NotFoundException('Lesson not found');
+    await this.prisma.lesson.delete({ where: { id: lessonId } });
+    return { deleted: true };
+  }
 }

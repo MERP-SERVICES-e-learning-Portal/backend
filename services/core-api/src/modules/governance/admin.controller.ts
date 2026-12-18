@@ -189,6 +189,22 @@ export class AdminController {
     });
   }
 
+  @Post('courses/:courseId/request-delete')
+  requestDeleteCourse(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.governanceService.createApprovalRequest({
+      organizationId: req.user.organizationId,
+      makerId: req.user.sub,
+      actionType: GovernanceActionType.DELETE_COURSE,
+      targetResourceId: courseId,
+      payloadJson: { courseId },
+      reason: dto.reason,
+    });
+  }
+
   @Post('users/:userId/request-suspend')
   requestSuspendUser(
     @Req() req: { user: AuthUser },

@@ -78,8 +78,8 @@ export declare class CoursesService {
         createdAt: Date;
         title: string;
         updatedAt: Date;
-        moduleId: string;
         sortOrder: number;
+        moduleId: string;
         durationSeconds: number;
         isPreview: boolean;
     }>;
@@ -100,8 +100,8 @@ export declare class CoursesService {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                moduleId: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
@@ -141,8 +141,8 @@ export declare class CoursesService {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                moduleId: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
@@ -215,5 +215,45 @@ export declare class CoursesService {
         status: import(".prisma/client").$Enums.MediaStatus;
         hlsManifestUrl: string | null;
         vttUrl: string | null;
+    }>;
+    reorderModules(organizationId: string, courseId: string, moduleIds: string[]): Promise<{
+        ok: boolean;
+    }>;
+    reorderLessons(organizationId: string, moduleId: string, lessonIds: string[]): Promise<{
+        ok: boolean;
+    }>;
+    updateModule(organizationId: string, moduleId: string, dto: Partial<{
+        title: string;
+        sortOrder: number;
+        unlockAfter: number;
+    }>): Promise<{
+        id: string;
+        createdAt: Date;
+        courseId: string;
+        title: string;
+        updatedAt: Date;
+        sortOrder: number;
+        unlockAfter: number;
+    }>;
+    deleteModule(organizationId: string, moduleId: string): Promise<{
+        deleted: boolean;
+    }>;
+    updateLesson(organizationId: string, lessonId: string, dto: Partial<{
+        title: string;
+        sortOrder: number;
+        durationSeconds: number;
+        isPreview: boolean;
+    }>): Promise<{
+        id: string;
+        createdAt: Date;
+        title: string;
+        updatedAt: Date;
+        sortOrder: number;
+        moduleId: string;
+        durationSeconds: number;
+        isPreview: boolean;
+    }>;
+    deleteLesson(organizationId: string, lessonId: string): Promise<{
+        deleted: boolean;
     }>;
 }

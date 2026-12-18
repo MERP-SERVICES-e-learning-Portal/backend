@@ -41,6 +41,23 @@ declare class PresignUploadDto {
     filename: string;
     contentType: string;
 }
+declare class ReorderModulesDto {
+    moduleIds: string[];
+}
+declare class ReorderLessonsDto {
+    lessonIds: string[];
+}
+declare class UpdateModuleDto {
+    title?: string;
+    sortOrder?: number;
+    unlockAfter?: number;
+}
+declare class UpdateLessonDto {
+    title?: string;
+    sortOrder?: number;
+    durationSeconds?: number;
+    isPreview?: boolean;
+}
 export declare class CoursesController {
     private readonly coursesService;
     constructor(coursesService: CoursesService);
@@ -53,8 +70,8 @@ export declare class CoursesController {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                moduleId: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
@@ -114,8 +131,8 @@ export declare class CoursesController {
                 createdAt: Date;
                 title: string;
                 updatedAt: Date;
-                moduleId: string;
                 sortOrder: number;
+                moduleId: string;
                 durationSeconds: number;
                 isPreview: boolean;
             }[];
@@ -209,6 +226,32 @@ export declare class CoursesController {
         sortOrder: number;
         unlockAfter: number;
     }>;
+    reorderModules(req: {
+        user: AuthUser;
+    }, courseId: string, dto: ReorderModulesDto): Promise<{
+        ok: boolean;
+    }>;
+    updateModule(req: {
+        user: AuthUser;
+    }, moduleId: string, dto: UpdateModuleDto): Promise<{
+        id: string;
+        createdAt: Date;
+        courseId: string;
+        title: string;
+        updatedAt: Date;
+        sortOrder: number;
+        unlockAfter: number;
+    }>;
+    deleteModule(req: {
+        user: AuthUser;
+    }, moduleId: string): Promise<{
+        deleted: boolean;
+    }>;
+    reorderLessons(req: {
+        user: AuthUser;
+    }, moduleId: string, dto: ReorderLessonsDto): Promise<{
+        ok: boolean;
+    }>;
     addLesson(req: {
         user: AuthUser;
     }, moduleId: string, dto: CreateLessonDto): Promise<{
@@ -216,10 +259,27 @@ export declare class CoursesController {
         createdAt: Date;
         title: string;
         updatedAt: Date;
-        moduleId: string;
         sortOrder: number;
+        moduleId: string;
         durationSeconds: number;
         isPreview: boolean;
+    }>;
+    updateLesson(req: {
+        user: AuthUser;
+    }, lessonId: string, dto: UpdateLessonDto): Promise<{
+        id: string;
+        createdAt: Date;
+        title: string;
+        updatedAt: Date;
+        sortOrder: number;
+        moduleId: string;
+        durationSeconds: number;
+        isPreview: boolean;
+    }>;
+    deleteLesson(req: {
+        user: AuthUser;
+    }, lessonId: string): Promise<{
+        deleted: boolean;
     }>;
     presignUpload(req: {
         user: AuthUser;

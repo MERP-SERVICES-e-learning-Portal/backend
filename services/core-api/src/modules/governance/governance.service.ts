@@ -172,6 +172,9 @@ export class GovernanceService {
       case GovernanceActionType.ARCHIVE_COURSE:
         await tx.course.update({ where: { id: targetId }, data: { status: CourseStatus.ARCHIVED } });
         break;
+      case GovernanceActionType.DELETE_COURSE:
+        await tx.course.delete({ where: { id: targetId } });
+        break;
       case GovernanceActionType.SUSPEND_USER:
         await tx.user.update({ where: { id: targetId }, data: { isActive: false } });
         await this.redis.markUserSuspended(targetId, 900);

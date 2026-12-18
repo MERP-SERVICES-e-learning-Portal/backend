@@ -182,6 +182,72 @@ __decorate([
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], PresignUploadDto.prototype, "contentType", void 0);
+class ReorderModulesDto {
+    moduleIds;
+}
+__decorate([
+    (0, class_validator_1.IsArray)(),
+    (0, class_validator_1.IsString)({ each: true }),
+    __metadata("design:type", Array)
+], ReorderModulesDto.prototype, "moduleIds", void 0);
+class ReorderLessonsDto {
+    lessonIds;
+}
+__decorate([
+    (0, class_validator_1.IsArray)(),
+    (0, class_validator_1.IsString)({ each: true }),
+    __metadata("design:type", Array)
+], ReorderLessonsDto.prototype, "lessonIds", void 0);
+class UpdateModuleDto {
+    title;
+    sortOrder;
+    unlockAfter;
+}
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], UpdateModuleDto.prototype, "title", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(1),
+    __metadata("design:type", Number)
+], UpdateModuleDto.prototype, "sortOrder", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(0),
+    __metadata("design:type", Number)
+], UpdateModuleDto.prototype, "unlockAfter", void 0);
+class UpdateLessonDto {
+    title;
+    sortOrder;
+    durationSeconds;
+    isPreview;
+}
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], UpdateLessonDto.prototype, "title", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(1),
+    __metadata("design:type", Number)
+], UpdateLessonDto.prototype, "sortOrder", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsInt)(),
+    (0, class_validator_1.Min)(0),
+    __metadata("design:type", Number)
+], UpdateLessonDto.prototype, "durationSeconds", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsBoolean)(),
+    __metadata("design:type", Boolean)
+], UpdateLessonDto.prototype, "isPreview", void 0);
 let CoursesController = class CoursesController {
     coursesService;
     constructor(coursesService) {
@@ -208,8 +274,26 @@ let CoursesController = class CoursesController {
     addModule(req, courseId, dto) {
         return this.coursesService.addModule(req.user.organizationId, courseId, dto);
     }
+    reorderModules(req, courseId, dto) {
+        return this.coursesService.reorderModules(req.user.organizationId, courseId, dto.moduleIds);
+    }
+    updateModule(req, moduleId, dto) {
+        return this.coursesService.updateModule(req.user.organizationId, moduleId, dto);
+    }
+    deleteModule(req, moduleId) {
+        return this.coursesService.deleteModule(req.user.organizationId, moduleId);
+    }
+    reorderLessons(req, moduleId, dto) {
+        return this.coursesService.reorderLessons(req.user.organizationId, moduleId, dto.lessonIds);
+    }
     addLesson(req, moduleId, dto) {
         return this.coursesService.addLesson(req.user.organizationId, moduleId, dto);
+    }
+    updateLesson(req, lessonId, dto) {
+        return this.coursesService.updateLesson(req.user.organizationId, lessonId, dto);
+    }
+    deleteLesson(req, lessonId) {
+        return this.coursesService.deleteLesson(req.user.organizationId, lessonId);
     }
     presignUpload(req, lessonId, dto) {
         return this.coursesService.createPresignedUpload(req.user.organizationId, req.user.sub, lessonId, dto.filename, dto.contentType);
@@ -287,6 +371,45 @@ __decorate([
 ], CoursesController.prototype, "addModule", null);
 __decorate([
     (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Patch)(':courseId/modules/reorder'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('courseId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, ReorderModulesDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "reorderModules", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Patch)('modules/:moduleId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('moduleId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, UpdateModuleDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "updateModule", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Delete)('modules/:moduleId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('moduleId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "deleteModule", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Patch)('modules/:moduleId/lessons/reorder'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('moduleId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, ReorderLessonsDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "reorderLessons", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
     (0, common_1.Post)('modules/:moduleId/lessons'),
     __param(0, (0, common_1.Req)()),
     __param(1, (0, common_1.Param)('moduleId')),
@@ -295,6 +418,25 @@ __decorate([
     __metadata("design:paramtypes", [Object, String, CreateLessonDto]),
     __metadata("design:returntype", void 0)
 ], CoursesController.prototype, "addLesson", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Patch)('lessons/:lessonId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('lessonId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, UpdateLessonDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "updateLesson", null);
+__decorate([
+    (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
+    (0, common_1.Delete)('lessons/:lessonId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('lessonId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "deleteLesson", null);
 __decorate([
     (0, auth_guard_1.Roles)(client_1.Role.INSTRUCTOR, client_1.Role.ORG_ADMIN, client_1.Role.SUPER_ADMIN),
     (0, common_1.Post)('lessons/:lessonId/media/presign'),

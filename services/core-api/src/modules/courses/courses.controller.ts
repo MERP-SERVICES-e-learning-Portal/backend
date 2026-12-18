@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CourseStatus, Role } from '@prisma/client';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { CoursesService } from './courses.service';
@@ -118,6 +118,54 @@ class PresignUploadDto {
   contentType!: string;
 }
 
+class ReorderModulesDto {
+  @IsArray()
+  @IsString({ each: true })
+  moduleIds!: string[];
+}
+
+class ReorderLessonsDto {
+  @IsArray()
+  @IsString({ each: true })
+  lessonIds!: string[];
+}
+
+class UpdateModuleDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sortOrder?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  unlockAfter?: number;
+}
+
+class UpdateLessonDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sortOrder?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  durationSeconds?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isPreview?: boolean;
+}
+
 @ApiTags('Courses')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -181,6 +229,42 @@ export class CoursesController {
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Patch(':courseId/modules/reorder')
+  reorderModules(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: ReorderModulesDto,
+  ) {
+    return this.coursesService.reorderModules(req.user.organizationId, courseId, dto.moduleIds);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Patch('modules/:moduleId')
+  updateModule(
+    @Req() req: { user: AuthUser },
+    @Param('moduleId') moduleId: string,
+    @Body() dto: UpdateModuleDto,
+  ) {
+    return this.coursesService.updateModule(req.user.organizationId, moduleId, dto);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Delete('modules/:moduleId')
+  deleteModule(@Req() req: { user: AuthUser }, @Param('moduleId') moduleId: string) {
+    return this.coursesService.deleteModule(req.user.organizationId, moduleId);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Patch('modules/:moduleId/lessons/reorder')
+  reorderLessons(
+    @Req() req: { user: AuthUser },
+    @Param('moduleId') moduleId: string,
+    @Body() dto: ReorderLessonsDto,
+  ) {
+    return this.coursesService.reorderLessons(req.user.organizationId, moduleId, dto.lessonIds);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post('modules/:moduleId/lessons')
   addLesson(
     @Req() req: { user: AuthUser },
@@ -188,6 +272,22 @@ export class CoursesController {
     @Body() dto: CreateLessonDto,
   ) {
     return this.coursesService.addLesson(req.user.organizationId, moduleId, dto);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Patch('lessons/:lessonId')
+  updateLesson(
+    @Req() req: { user: AuthUser },
+    @Param('lessonId') lessonId: string,
+    @Body() dto: UpdateLessonDto,
+  ) {
+    return this.coursesService.updateLesson(req.user.organizationId, lessonId, dto);
+  }
+
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Delete('lessons/:lessonId')
+  deleteLesson(@Req() req: { user: AuthUser }, @Param('lessonId') lessonId: string) {
+    return this.coursesService.deleteLesson(req.user.organizationId, lessonId);
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
