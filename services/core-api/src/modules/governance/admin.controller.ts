@@ -110,7 +110,7 @@ export class AdminController {
     return this.governanceService.getEngagementSummary(req.user.organizationId);
   }
 
-  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Post('engagement/scan')
   async runEngagementScan() {
     const nudged = await this.automationService.runScheduledAutomations();
@@ -183,6 +183,22 @@ export class AdminController {
       organizationId: req.user.organizationId,
       makerId: req.user.sub,
       actionType: GovernanceActionType.ARCHIVE_COURSE,
+      targetResourceId: courseId,
+      payloadJson: { courseId },
+      reason: dto.reason,
+    });
+  }
+
+  @Post('courses/:courseId/request-delete')
+  requestDeleteCourse(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.governanceService.createApprovalRequest({
+      organizationId: req.user.organizationId,
+      makerId: req.user.sub,
+      actionType: GovernanceActionType.DELETE_COURSE,
       targetResourceId: courseId,
       payloadJson: { courseId },
       reason: dto.reason,

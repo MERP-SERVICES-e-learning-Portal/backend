@@ -245,6 +245,62 @@ let CoursesService = class CoursesService {
             vttUrl: asset.vttKey ? await this.s3.createPresignedDownload(asset.vttKey, 300) : null,
         };
     }
+    async reorderModules(organizationId, courseId, moduleIds) {
+        const course = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
+        if (!course)
+            throw new common_1.NotFoundException('Course not found');
+        await this.prisma.$transaction(moduleIds.map((id, idx) => this.prisma.module.updateMany({
+            where: { id, courseId },
+            data: { sortOrder: idx + 1 },
+        })));
+        return { ok: true };
+    }
+    async reorderLessons(organizationId, moduleId, lessonIds) {
+        const mod = await this.prisma.module.findFirst({
+            where: { id: moduleId, course: { organizationId } },
+        });
+        if (!mod)
+            throw new common_1.NotFoundException('Module not found');
+        await this.prisma.$transaction(lessonIds.map((id, idx) => this.prisma.lesson.updateMany({
+            where: { id, moduleId },
+            data: { sortOrder: idx + 1 },
+        })));
+        return { ok: true };
+    }
+    async updateModule(organizationId, moduleId, dto) {
+        const mod = await this.prisma.module.findFirst({
+            where: { id: moduleId, course: { organizationId } },
+        });
+        if (!mod)
+            throw new common_1.NotFoundException('Module not found');
+        return this.prisma.module.update({ where: { id: moduleId }, data: dto });
+    }
+    async deleteModule(organizationId, moduleId) {
+        const mod = await this.prisma.module.findFirst({
+            where: { id: moduleId, course: { organizationId } },
+        });
+        if (!mod)
+            throw new common_1.NotFoundException('Module not found');
+        await this.prisma.module.delete({ where: { id: moduleId } });
+        return { deleted: true };
+    }
+    async updateLesson(organizationId, lessonId, dto) {
+        const lesson = await this.prisma.lesson.findFirst({
+            where: { id: lessonId, module: { course: { organizationId } } },
+        });
+        if (!lesson)
+            throw new common_1.NotFoundException('Lesson not found');
+        return this.prisma.lesson.update({ where: { id: lessonId }, data: dto });
+    }
+    async deleteLesson(organizationId, lessonId) {
+        const lesson = await this.prisma.lesson.findFirst({
+            where: { id: lessonId, module: { course: { organizationId } } },
+        });
+        if (!lesson)
+            throw new common_1.NotFoundException('Lesson not found');
+        await this.prisma.lesson.delete({ where: { id: lessonId } });
+        return { deleted: true };
+    }
 };
 exports.CoursesService = CoursesService;
 exports.CoursesService = CoursesService = __decorate([
