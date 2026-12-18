@@ -101,6 +101,18 @@ export class CommerceController {
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, RolesGuard)
+  @Get('orders/my')
+  listMyOrders(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {
+    return this.commerceService.listUserOrders(
+      req.user.organizationId,
+      req.user.sub,
+      query.page,
+      query.limit,
+    );
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
   @Get('orders')
   listOrders(@Req() req: { user: AuthUser }, @Query() query: PaginationQueryDto) {

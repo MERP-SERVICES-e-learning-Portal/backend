@@ -17,40 +17,40 @@ export declare class AssessmentsService {
     }): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
+            assessmentId: string;
             prompt: string;
             optionsJson: Prisma.JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
-            assessmentId: string;
         }[];
     } & {
         id: string;
         createdAt: Date;
-        type: import(".prisma/client").$Enums.AssessmentType;
         title: string;
         passingScore: number;
         updatedAt: Date;
-        rubricJson: Prisma.JsonValue | null;
+        type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
+        rubricJson: Prisma.JsonValue | null;
     }>;
     getAssessmentForStudent(assessmentId: string): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: Prisma.JsonValue;
             points: number;
-            sortOrder: number;
         }[];
     } & {
         id: string;
         createdAt: Date;
-        type: import(".prisma/client").$Enums.AssessmentType;
         title: string;
         passingScore: number;
         updatedAt: Date;
-        rubricJson: Prisma.JsonValue | null;
+        type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
+        rubricJson: Prisma.JsonValue | null;
     }>;
     listSubmissions(organizationId: string, assessmentId: string): Promise<({
         enrollment: {
@@ -74,21 +74,21 @@ export declare class AssessmentsService {
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         } | null;
     } & {
         id: string;
-        enrollmentId: string;
         status: import(".prisma/client").$Enums.SubmissionStatus;
+        enrollmentId: string;
+        submittedAt: Date;
         assessmentId: string;
         answersJson: Prisma.JsonValue;
-        submittedAt: Date;
     })[]>;
     listCourseAssessments(organizationId: string, courseId: string): Promise<({
         lesson: {
@@ -96,66 +96,66 @@ export declare class AssessmentsService {
             title: string;
         };
         _count: {
-            questions: number;
             submissions: number;
+            questions: number;
         };
     } & {
         id: string;
         createdAt: Date;
-        type: import(".prisma/client").$Enums.AssessmentType;
         title: string;
         passingScore: number;
         updatedAt: Date;
-        rubricJson: Prisma.JsonValue | null;
+        type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
+        rubricJson: Prisma.JsonValue | null;
     })[]>;
     aiGenerateQuizForLesson(organizationId: string, lessonId: string, numQuestions?: number): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
+            assessmentId: string;
             prompt: string;
             optionsJson: Prisma.JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
-            assessmentId: string;
         }[];
     } & {
         id: string;
         createdAt: Date;
-        type: import(".prisma/client").$Enums.AssessmentType;
         title: string;
         passingScore: number;
         updatedAt: Date;
-        rubricJson: Prisma.JsonValue | null;
+        type: import(".prisma/client").$Enums.AssessmentType;
         lessonId: string;
+        rubricJson: Prisma.JsonValue | null;
     }>;
     submitAssessment(userId: string, enrollmentId: string, assessmentId: string, answers: Record<string, string>): Promise<{
         submission: {
             id: string;
-            enrollmentId: string;
             status: import(".prisma/client").$Enums.SubmissionStatus;
+            enrollmentId: string;
+            submittedAt: Date;
             assessmentId: string;
             answersJson: Prisma.JsonValue;
-            submittedAt: Date;
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         };
     } | {
         submission: {
             id: string;
-            enrollmentId: string;
             status: import(".prisma/client").$Enums.SubmissionStatus;
+            enrollmentId: string;
+            submittedAt: Date;
             assessmentId: string;
             answersJson: Prisma.JsonValue;
-            submittedAt: Date;
         };
         status: string;
     }>;

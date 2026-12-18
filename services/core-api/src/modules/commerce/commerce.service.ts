@@ -192,4 +192,27 @@ export class CommerceService {
       coupons,
     };
   }
+
+  async listUserOrders(organizationId: string, userId: string, page = 1, limit = 20) {
+    const skip = (page - 1) * limit;
+    const [items, total] = await Promise.all([
+      this.prisma.order.findMany({
+        where: { organizationId, userId },
+        include: {
+          course: { select: { id: true, title: true, slug: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.order.count({ where: { organizationId, userId } }),
+    ]);
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
 }

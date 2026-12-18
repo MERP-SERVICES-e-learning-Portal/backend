@@ -154,6 +154,43 @@ let CoursesService = class CoursesService {
             return (0, pagination_dto_1.buildPaginatedResult)(items, total, page, limit);
         });
     }
+    async resolvePublicOrganizationId(orgSlug = 'merp-academy') {
+        const org = await this.prisma.organization.findFirst({
+            where: { slug: orgSlug, isActive: true },
+            select: { id: true },
+        });
+        if (org)
+            return org.id;
+        const fallback = await this.prisma.organization.findFirst({
+            where: { isActive: true },
+            orderBy: { createdAt: 'asc' },
+            select: { id: true },
+        });
+        if (!fallback)
+            throw new common_1.NotFoundException('Active organization not found');
+        return fallback.id;
+    }
+    async getPublicCourseByIdOrSlug(organizationId, idOrSlug) {
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
+        const course = await this.prisma.course.findFirst({
+            where: {
+                organizationId,
+                status: client_1.CourseStatus.PUBLISHED,
+                ...(isUuid ? { OR: [{ id: idOrSlug }, { slug: idOrSlug }] } : { slug: idOrSlug }),
+            },
+            include: {
+                instructor: { select: { id: true, fullName: true } },
+                modules: {
+                    orderBy: { sortOrder: 'asc' },
+                    include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+                },
+                _count: { select: { enrollments: true, modules: true } },
+            },
+        });
+        if (!course)
+            throw new common_1.NotFoundException('Course not found');
+        return course;
+    }
     async getCourseById(organizationId, courseId) {
         const course = await this.prisma.course.findFirst({
             where: { id: courseId, organizationId },

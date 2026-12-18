@@ -50,9 +50,9 @@ export declare class EnrollmentsService {
                     title: string;
                     updatedAt: Date;
                     sortOrder: number;
-                    moduleId: string;
                     durationSeconds: number;
                     isPreview: boolean;
+                    moduleId: string;
                 }[];
                 id: string;
                 createdAt: Date;
@@ -65,8 +65,7 @@ export declare class EnrollmentsService {
             id: string;
             createdAt: Date;
             organizationId: string;
-            version: number;
-            category: string;
+            currency: string;
             status: import(".prisma/client").$Enums.CourseStatus;
             instructorId: string;
             title: string;
@@ -74,16 +73,17 @@ export declare class EnrollmentsService {
             description: string;
             passingScore: number;
             priceCents: number;
-            currency: string;
+            category: string;
+            version: number;
             updatedAt: Date;
         };
         lessonProgress: {
             id: string;
-            enrollmentId: string;
             updatedAt: Date;
-            lessonId: string;
             completedAt: Date | null;
             isCompleted: boolean;
+            enrollmentId: string;
+            lessonId: string;
             watchedSeconds: number;
         }[];
         certificate: {
@@ -108,11 +108,11 @@ export declare class EnrollmentsService {
     recordProgress(userId: string, enrollmentId: string, lessonId: string, watchedSeconds: number): Promise<{
         progress: {
             id: string;
-            enrollmentId: string;
             updatedAt: Date;
-            lessonId: string;
             completedAt: Date | null;
             isCompleted: boolean;
+            enrollmentId: string;
+            lessonId: string;
             watchedSeconds: number;
         };
         progressPct: number;

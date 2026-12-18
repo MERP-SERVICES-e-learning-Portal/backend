@@ -188,6 +188,43 @@ export class CoursesService {
     );
   }
 
+  async resolvePublicOrganizationId(orgSlug = 'merp-academy'): Promise<string> {
+    const org = await this.prisma.organization.findFirst({
+      where: { slug: orgSlug, isActive: true },
+      select: { id: true },
+    });
+    if (org) return org.id;
+
+    const fallback = await this.prisma.organization.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (!fallback) throw new NotFoundException('Active organization not found');
+    return fallback.id;
+  }
+
+  async getPublicCourseByIdOrSlug(organizationId: string, idOrSlug: string) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
+    const course = await this.prisma.course.findFirst({
+      where: {
+        organizationId,
+        status: CourseStatus.PUBLISHED,
+        ...(isUuid ? { OR: [{ id: idOrSlug }, { slug: idOrSlug }] } : { slug: idOrSlug }),
+      },
+      include: {
+        instructor: { select: { id: true, fullName: true } },
+        modules: {
+          orderBy: { sortOrder: 'asc' },
+          include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+        },
+        _count: { select: { enrollments: true, modules: true } },
+      },
+    });
+    if (!course) throw new NotFoundException('Course not found');
+    return course;
+  }
+
   async getCourseById(organizationId: string, courseId: string) {
     const course = await this.prisma.course.findFirst({
       where: { id: courseId, organizationId },
