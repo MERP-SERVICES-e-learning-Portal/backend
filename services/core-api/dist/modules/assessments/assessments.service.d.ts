@@ -17,11 +17,11 @@ export declare class AssessmentsService {
     }): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: Prisma.JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
             assessmentId: string;
         }[];
     } & {
@@ -37,10 +37,10 @@ export declare class AssessmentsService {
     getAssessmentForStudent(organizationId: string, assessmentId: string): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: Prisma.JsonValue;
             points: number;
-            sortOrder: number;
         }[];
     } & {
         id: string;
@@ -53,21 +53,21 @@ export declare class AssessmentsService {
         lessonId: string;
     }>;
     listCourseAssessmentsForStudent(organizationId: string, courseId: string): Promise<{
-        id: string;
-        createdAt: Date;
-        type: import(".prisma/client").$Enums.AssessmentType;
         lesson: {
             id: string;
             title: string;
         };
+        id: string;
+        createdAt: Date;
+        type: import(".prisma/client").$Enums.AssessmentType;
         title: string;
         passingScore: number;
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: Prisma.JsonValue;
             points: number;
-            sortOrder: number;
         }[];
         lessonId: string;
     }[]>;
@@ -93,13 +93,13 @@ export declare class AssessmentsService {
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         } | null;
     } & {
         id: string;
@@ -131,11 +131,11 @@ export declare class AssessmentsService {
     aiGenerateQuizForLesson(organizationId: string, lessonId: string, numQuestions?: number): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: Prisma.JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
             assessmentId: string;
         }[];
     } & {
@@ -159,13 +159,13 @@ export declare class AssessmentsService {
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         };
     } | {
         submission: {

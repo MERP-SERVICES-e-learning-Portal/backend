@@ -25,11 +25,11 @@ export declare class AssessmentsController {
     }, lessonId: string, dto: CreateAssessmentDto): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: import("@prisma/client/runtime/library").JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
             assessmentId: string;
         }[];
     } & {
@@ -47,11 +47,11 @@ export declare class AssessmentsController {
     }, lessonId: string): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: import("@prisma/client/runtime/library").JsonValue | null;
             correctAnswer: string | null;
             points: number;
-            sortOrder: number;
             assessmentId: string;
         }[];
     } & {
@@ -88,21 +88,21 @@ export declare class AssessmentsController {
     listForStudentCourse(req: {
         user: AuthUser;
     }, courseId: string): Promise<{
-        id: string;
-        createdAt: Date;
-        type: import(".prisma/client").$Enums.AssessmentType;
         lesson: {
             id: string;
             title: string;
         };
+        id: string;
+        createdAt: Date;
+        type: import(".prisma/client").$Enums.AssessmentType;
         title: string;
         passingScore: number;
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: import("@prisma/client/runtime/library").JsonValue;
             points: number;
-            sortOrder: number;
         }[];
         lessonId: string;
     }[]>;
@@ -111,10 +111,10 @@ export declare class AssessmentsController {
     }, assessmentId: string): Promise<{
         questions: {
             id: string;
+            sortOrder: number;
             prompt: string;
             optionsJson: import("@prisma/client/runtime/library").JsonValue;
             points: number;
-            sortOrder: number;
         }[];
     } & {
         id: string;
@@ -150,13 +150,13 @@ export declare class AssessmentsController {
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         } | null;
     } & {
         id: string;
@@ -179,13 +179,13 @@ export declare class AssessmentsController {
         };
         grade: {
             id: string;
+            submissionId: string;
             score: number;
             maxScore: number;
             passed: boolean;
             feedback: string | null;
             gradedByAi: boolean;
             gradedAt: Date;
-            submissionId: string;
         };
     } | {
         submission: {

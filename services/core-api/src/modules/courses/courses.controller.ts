@@ -100,6 +100,11 @@ class CreateLessonDto {
   isPreview?: boolean;
 }
 
+class AskTutorDto {
+  @IsString()
+  question!: string;
+}
+
 class RegisterMediaDto {
   @IsString()
   s3RawKey!: string;
@@ -328,6 +333,20 @@ export class CoursesController {
       req.user.sub,
       req.user.role,
       lessonId,
+    );
+  }
+
+  @Post(':courseId/tutor/ask')
+  askTutor(
+    @Req() req: { user: AuthUser },
+    @Param('courseId') courseId: string,
+    @Body() dto: AskTutorDto,
+  ) {
+    return this.coursesService.askLessonTutor(
+      req.user.organizationId,
+      req.user.sub,
+      courseId,
+      dto.question,
     );
   }
 }

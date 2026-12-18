@@ -49,8 +49,8 @@ export declare class EnrollmentsService {
                     createdAt: Date;
                     title: string;
                     updatedAt: Date;
-                    sortOrder: number;
                     moduleId: string;
+                    sortOrder: number;
                     durationSeconds: number;
                     isPreview: boolean;
                 }[];
@@ -79,11 +79,11 @@ export declare class EnrollmentsService {
         };
         lessonProgress: {
             id: string;
+            isCompleted: boolean;
             enrollmentId: string;
             updatedAt: Date;
             lessonId: string;
             completedAt: Date | null;
-            isCompleted: boolean;
             watchedSeconds: number;
         }[];
         certificate: {
@@ -108,11 +108,11 @@ export declare class EnrollmentsService {
     recordProgress(userId: string, enrollmentId: string, lessonId: string, watchedSeconds: number, completed?: boolean): Promise<{
         progress: {
             id: string;
+            isCompleted: boolean;
             enrollmentId: string;
             updatedAt: Date;
             lessonId: string;
             completedAt: Date | null;
-            isCompleted: boolean;
             watchedSeconds: number;
         };
         progressPct: number;

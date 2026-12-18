@@ -512,4 +512,46 @@ export class CoursesService {
     await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
     return { deleted: true };
   }
+
+  async askLessonTutor(
+    organizationId: string,
+    userId: string,
+    courseId: string,
+    question: string,
+  ) {
+    const course = await this.prisma.course.findFirst({
+      where: { id: courseId, organizationId, status: CourseStatus.PUBLISHED },
+      select: { id: true, title: true },
+    });
+    if (!course) throw new NotFoundException('Published course not found');
+
+    const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const aiSecret = process.env.AI_INTERNAL_SECRET || 'dev-internal-ai-secret';
+    try {
+      const res = await fetch(`${aiUrl}/ai/tutor/ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Internal-Api-Key': aiSecret,
+        },
+        body: JSON.stringify({
+          course_id: courseId,
+          user_id: userId,
+          question,
+        }),
+      });
+      if (!res.ok) {
+        return {
+          answer: `AI Tutor is temporarily unavailable (HTTP ${res.status}). Review the lesson notes for "${course.title}".`,
+          citations: [],
+        };
+      }
+      return (await res.json()) as { answer: string; citations?: unknown[] };
+    } catch {
+      return {
+        answer: `AI Tutor could not be reached right now. Review the lesson notes for "${course.title}" and try again shortly.`,
+        citations: [],
+      };
+    }
+  }
 }

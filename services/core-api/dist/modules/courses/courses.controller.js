@@ -156,6 +156,13 @@ __decorate([
     (0, class_validator_1.IsBoolean)(),
     __metadata("design:type", Boolean)
 ], CreateLessonDto.prototype, "isPreview", void 0);
+class AskTutorDto {
+    question;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], AskTutorDto.prototype, "question", void 0);
 class RegisterMediaDto {
     s3RawKey;
 }
@@ -303,6 +310,9 @@ let CoursesController = class CoursesController {
     }
     playback(req, lessonId) {
         return this.coursesService.getLessonPlayback(req.user.organizationId, req.user.sub, req.user.role, lessonId);
+    }
+    askTutor(req, courseId, dto) {
+        return this.coursesService.askLessonTutor(req.user.organizationId, req.user.sub, courseId, dto.question);
     }
 };
 exports.CoursesController = CoursesController;
@@ -465,6 +475,15 @@ __decorate([
     __metadata("design:paramtypes", [Object, String]),
     __metadata("design:returntype", void 0)
 ], CoursesController.prototype, "playback", null);
+__decorate([
+    (0, common_1.Post)(':courseId/tutor/ask'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('courseId')),
+    __param(2, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, AskTutorDto]),
+    __metadata("design:returntype", void 0)
+], CoursesController.prototype, "askTutor", null);
 exports.CoursesController = CoursesController = __decorate([
     (0, swagger_1.ApiTags)('Courses'),
     (0, swagger_1.ApiBearerAuth)(),
