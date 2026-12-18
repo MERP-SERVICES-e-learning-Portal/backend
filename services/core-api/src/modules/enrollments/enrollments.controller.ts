@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsInt, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, Min } from 'class-validator';
 import { AuthUser, JwtAuthGuard } from '../../common/guards/auth.guard';
 import { EnrollmentsService } from './enrollments.service';
 
@@ -8,6 +8,10 @@ class HeartbeatDto {
   @IsInt()
   @Min(0)
   watchedSeconds!: number;
+
+  @IsOptional()
+  @IsBoolean()
+  completed?: boolean;
 }
 
 @ApiTags('Enrollments & Progress')
@@ -44,6 +48,7 @@ export class EnrollmentsController {
       enrollmentId,
       lessonId,
       dto.watchedSeconds,
+      dto.completed,
     );
   }
 }

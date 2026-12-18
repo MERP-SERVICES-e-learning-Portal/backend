@@ -51,6 +51,30 @@ class SupportMessageDto {
   text!: string;
 }
 
+class CourseWaitlistDto {
+  @IsOptional()
+  @IsString()
+  courseId?: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  courseTitle!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  category?: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name!: string;
+
+  @IsEmail()
+  email!: string;
+}
+
 @ApiTags('Public Site CMS & Lead Capture')
 @UseGuards(RateLimitGuard)
 @Controller('public')
@@ -86,5 +110,12 @@ export class PublicSiteController {
   @Post('support/sessions/:sessionId/messages')
   sendMessage(@Param('sessionId') sessionId: string, @Body() dto: SupportMessageDto) {
     return this.siteCms.addUserMessage(sessionId, dto.text);
+  }
+
+  @RateLimit(15, 60)
+  @Post('courses/waitlist')
+  async registerWaitlist(@Body() dto: CourseWaitlistDto, @Query('org') org?: string) {
+    const orgId = await this.siteCms.resolveOrganizationId(org);
+    return this.siteCms.registerCourseWaitlist(orgId, dto);
   }
 }

@@ -78,7 +78,7 @@ let EnrollmentsService = class EnrollmentsService {
             course: { ...enrollment.course, modules: modulesWithDrip },
         };
     }
-    async recordProgress(userId, enrollmentId, lessonId, watchedSeconds) {
+    async recordProgress(userId, enrollmentId, lessonId, watchedSeconds, completed) {
         const enrollment = await this.prisma.enrollment.findFirst({
             where: { id: enrollmentId, userId },
             include: {
@@ -86,7 +86,12 @@ let EnrollmentsService = class EnrollmentsService {
                     include: {
                         modules: {
                             include: {
-                                lessons: { include: { assessments: { select: { id: true } } } },
+                                lessons: {
+                                    include: {
+                                        assessments: { select: { id: true } },
+                                        mediaAssets: { select: { id: true }, take: 1 },
+                                    },
+                                },
                             },
                         },
                     },
@@ -118,8 +123,10 @@ let EnrollmentsService = class EnrollmentsService {
             });
             const prevWatched = existing?.watchedSeconds ?? 0;
             const clampedWatched = Math.max(prevWatched, Math.min(watchedSeconds, prevWatched + 120));
+            const hasVideoAsset = targetLesson.mediaAssets.length > 0;
             const isLessonDone = Boolean(existing?.isCompleted) ||
                 targetLesson.durationSeconds === 0 ||
+                (Boolean(completed) && !hasVideoAsset) ||
                 clampedWatched >= Math.floor(targetLesson.durationSeconds * 0.9);
             const progress = await tx.lessonProgress.upsert({
                 where: { enrollmentId_lessonId: { enrollmentId, lessonId } },

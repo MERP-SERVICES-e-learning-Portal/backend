@@ -20,12 +20,18 @@ const auth_guard_1 = require("../../common/guards/auth.guard");
 const enrollments_service_1 = require("./enrollments.service");
 class HeartbeatDto {
     watchedSeconds;
+    completed;
 }
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
     __metadata("design:type", Number)
 ], HeartbeatDto.prototype, "watchedSeconds", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsBoolean)(),
+    __metadata("design:type", Boolean)
+], HeartbeatDto.prototype, "completed", void 0);
 let EnrollmentsController = class EnrollmentsController {
     enrollmentsService;
     constructor(enrollmentsService) {
@@ -41,7 +47,7 @@ let EnrollmentsController = class EnrollmentsController {
         return this.enrollmentsService.enroll(req.user.organizationId, req.user.sub, courseId);
     }
     heartbeat(req, enrollmentId, lessonId, dto) {
-        return this.enrollmentsService.recordProgress(req.user.sub, enrollmentId, lessonId, dto.watchedSeconds);
+        return this.enrollmentsService.recordProgress(req.user.sub, enrollmentId, lessonId, dto.watchedSeconds, dto.completed);
     }
 };
 exports.EnrollmentsController = EnrollmentsController;

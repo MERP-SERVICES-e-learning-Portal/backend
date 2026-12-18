@@ -56,6 +56,12 @@ export interface SiteConfigPayload {
     showAlumniSection: boolean;
     showFaqSection: boolean;
   };
+  categories: Array<{
+    slug: string;
+    name: string;
+    category: string;
+    description: string;
+  }>;
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfigPayload = {
@@ -185,6 +191,21 @@ export const DEFAULT_SITE_CONFIG: SiteConfigPayload = {
     showAlumniSection: true,
     showFaqSection: true,
   },
+  categories: [
+    { slug: 'ui-ux-design', name: 'UI/UX Design', category: 'Design', description: 'User research, wireframing, Figma design systems & prototyping.' },
+    { slug: 'graphics-design', name: 'Graphics Design', category: 'Design', description: 'Brand identities, typography, and commercial visual assets.' },
+    { slug: 'digital-arts', name: 'Digital Arts', category: 'Design', description: 'Digital illustration, concept art, and visual storytelling.' },
+    { slug: 'video-editing', name: 'Video Editing', category: 'Media', description: 'Commercial video editing, pacing, sound, and color grading.' },
+    { slug: 'social-media-management', name: 'Social Media Management', category: 'Growth', description: 'Content calendars, community growth, and channel analytics.' },
+    { slug: 'content-writing', name: 'Content Writing', category: 'Growth', description: 'Editorial copywriting, UX microcopy, and brand storytelling.' },
+    { slug: 'content-creation', name: 'Content Creation', category: 'Media', description: 'Short-form video production, scripting, and creator workflows.' },
+    { slug: 'digital-marketing', name: 'Digital Marketing', category: 'Growth', description: 'Performance campaigns, SEO funnels, and paid acquisition.' },
+    { slug: 'virtual-assistant', name: 'Virtual Assistant', category: 'Operations', description: 'Executive operations, inbox workflows, and remote coordination.' },
+    { slug: 'web-design-wordpress', name: 'Web Design (WordPress)', category: 'Engineering', description: 'No-code & WordPress responsive websites for modern businesses.' },
+    { slug: 'frontend-web-development', name: 'Frontend Web Development', category: 'Engineering', description: 'Modern React, TypeScript, Tailwind CSS & accessible interfaces.' },
+    { slug: 'backend-web-development', name: 'Backend Web Development', category: 'Engineering', description: 'Resilient APIs, PostgreSQL databases, auth & cloud deployment.' },
+    { slug: 'mobile-app-development', name: 'Mobile App Development', category: 'Engineering', description: 'Cross-platform iOS & Android apps built for production.' },
+  ],
 };
 
 @Injectable()
@@ -217,6 +238,7 @@ export class SiteCmsService {
     testimonialsJson: Prisma.JsonValue;
     faqsJson: Prisma.JsonValue;
     sectionsJson: Prisma.JsonValue;
+    categoriesJson?: Prisma.JsonValue | null;
     version: number;
     updatedAt: Date;
   }) {
@@ -228,6 +250,8 @@ export class SiteCmsService {
         (row.testimonialsJson as SiteConfigPayload['testimonials']) ?? DEFAULT_SITE_CONFIG.testimonials,
       faqs: (row.faqsJson as SiteConfigPayload['faqs']) ?? DEFAULT_SITE_CONFIG.faqs,
       sections: (row.sectionsJson as SiteConfigPayload['sections']) ?? DEFAULT_SITE_CONFIG.sections,
+      categories:
+        (row.categoriesJson as SiteConfigPayload['categories'] | null) ?? DEFAULT_SITE_CONFIG.categories,
       version: row.version,
       updatedAt: row.updatedAt,
     };
@@ -248,6 +272,7 @@ export class SiteCmsService {
         testimonialsJson: DEFAULT_SITE_CONFIG.testimonials as unknown as Prisma.InputJsonValue,
         faqsJson: DEFAULT_SITE_CONFIG.faqs as unknown as Prisma.InputJsonValue,
         sectionsJson: DEFAULT_SITE_CONFIG.sections as unknown as Prisma.InputJsonValue,
+        categoriesJson: DEFAULT_SITE_CONFIG.categories as unknown as Prisma.InputJsonValue,
       },
     });
     return this.mapConfigRow(created);
@@ -268,6 +293,7 @@ export class SiteCmsService {
         testimonialsJson: (patch.testimonials ?? current.testimonials) as unknown as Prisma.InputJsonValue,
         faqsJson: (patch.faqs ?? current.faqs) as unknown as Prisma.InputJsonValue,
         sectionsJson: (patch.sections ?? current.sections) as unknown as Prisma.InputJsonValue,
+        categoriesJson: (patch.categories ?? current.categories) as unknown as Prisma.InputJsonValue,
         version: { increment: 1 },
         updatedById: actorId,
       },
@@ -476,5 +502,67 @@ export class SiteCmsService {
     });
 
     return updated;
+  }
+
+  async registerCourseWaitlist(
+    organizationId: string,
+    dto: { courseId?: string; courseTitle: string; category?: string; name: string; email: string },
+  ) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const title = dto.courseTitle.trim();
+    const entry = await this.prisma.courseWaitlist.upsert({
+      where: {
+        organizationId_courseTitle_email: {
+          organizationId,
+          courseTitle: title,
+          email: normalizedEmail,
+        },
+      },
+      update: {
+        name: dto.name.trim(),
+        category: dto.category?.trim() ?? undefined,
+        courseId: dto.courseId ?? undefined,
+        status: 'WAITING',
+      },
+      create: {
+        organizationId,
+        courseId: dto.courseId ?? null,
+        courseTitle: title,
+        category: dto.category?.trim() ?? null,
+        name: dto.name.trim(),
+        email: normalizedEmail,
+      },
+    });
+    return {
+      id: entry.id,
+      courseTitle: entry.courseTitle,
+      status: entry.status,
+    };
+  }
+
+  async listCourseWaitlist(organizationId: string, page = 1, limit = 50, q?: string) {
+    const skip = (page - 1) * limit;
+    const where: Prisma.CourseWaitlistWhereInput = {
+      organizationId,
+      ...(q?.trim()
+        ? {
+            OR: [
+              { email: { contains: q.trim(), mode: 'insensitive' } },
+              { name: { contains: q.trim(), mode: 'insensitive' } },
+              { courseTitle: { contains: q.trim(), mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.courseWaitlist.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.courseWaitlist.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
   }
 }

@@ -338,7 +338,7 @@ export class PublicCoursesController {
     @Query('org') org?: string,
   ) {
     const orgId = await this.coursesService.resolvePublicOrganizationId(org);
-    return this.coursesService.listPublishedCourses(orgId, query.page, query.limit);
+    return this.coursesService.listPublicCatalog(orgId, query.page, query.limit);
   }
 
   @Get('search')

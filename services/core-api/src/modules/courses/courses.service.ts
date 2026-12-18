@@ -206,12 +206,38 @@ export class CoursesService {
     return fallback.id;
   }
 
+  async listPublicCatalog(organizationId: string, page = 1, limit = 50) {
+    const skip = (page - 1) * limit;
+    const where = {
+      organizationId,
+      status: { in: [CourseStatus.PUBLISHED, CourseStatus.COMING_SOON] },
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.course.findMany({
+        where,
+        include: {
+          instructor: { select: { id: true, fullName: true } },
+          modules: {
+            orderBy: { sortOrder: 'asc' },
+            include: { lessons: { orderBy: { sortOrder: 'asc' } } },
+          },
+          _count: { select: { enrollments: true, modules: true } },
+        },
+        orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.course.count({ where }),
+    ]);
+    return buildPaginatedResult(items, total, page, limit);
+  }
+
   async getPublicCourseByIdOrSlug(organizationId: string, idOrSlug: string) {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
     const course = await this.prisma.course.findFirst({
       where: {
         organizationId,
-        status: CourseStatus.PUBLISHED,
+        status: { in: [CourseStatus.PUBLISHED, CourseStatus.COMING_SOON] },
         ...(isUuid ? { OR: [{ id: idOrSlug }, { slug: idOrSlug }] } : { slug: idOrSlug }),
       },
       include: {
@@ -326,12 +352,18 @@ export class CoursesService {
       orderBy: { createdAt: 'desc' },
     });
     if (!asset) throw new NotFoundException('No media asset found for this lesson');
+    const hlsManifestUrl = asset.hlsManifest
+      ? await this.s3.createPresignedDownload(asset.hlsManifest, 300)
+      : null;
+    const rawPlaybackUrl =
+      !hlsManifestUrl && asset.s3RawKey
+        ? await this.s3.createPresignedDownload(asset.s3RawKey, 300)
+        : null;
     return {
       mediaAssetId: asset.id,
       status: asset.status,
-      hlsManifestUrl: asset.hlsManifest
-        ? await this.s3.createPresignedDownload(asset.hlsManifest, 300)
-        : null,
+      url: hlsManifestUrl ?? rawPlaybackUrl,
+      hlsManifestUrl,
       vttUrl: asset.vttKey ? await this.s3.createPresignedDownload(asset.vttKey, 300) : null,
     };
   }

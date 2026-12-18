@@ -19,6 +19,7 @@ enum Role {
 
 enum CourseStatus {
   DRAFT
+  COMING_SOON
   PUBLISHED
   ARCHIVED
 }
@@ -191,6 +192,7 @@ model Organization {
   siteConfig            SiteConfiguration?
   newsletterSubscribers NewsletterSubscriber[]
   supportSessions       SupportSession[]
+  courseWaitlists       CourseWaitlist[]
 
   @@index([slug])
 }
@@ -248,6 +250,7 @@ model Course {
   enrollments     Enrollment[]
   automationRules AutomationRule[]
   orders          Order[]
+  waitlists       CourseWaitlist[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -771,6 +774,7 @@ model SiteConfiguration {
   testimonialsJson Json
   faqsJson         Json
   sectionsJson     Json
+  categoriesJson   Json?
   version          Int          @default(1)
   updatedById      String?      @db.Uuid
   createdAt        DateTime     @default(now())
@@ -826,4 +830,23 @@ model SupportMessage {
   session    SupportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+}
+
+model CourseWaitlist {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  courseId       String?      @db.Uuid
+  courseTitle    String
+  category       String?
+  name           String
+  email          String
+  status         String       @default("WAITING")
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course         Course?      @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, courseTitle, email])
+  @@index([organizationId, createdAt])
+  @@index([courseId])
 }

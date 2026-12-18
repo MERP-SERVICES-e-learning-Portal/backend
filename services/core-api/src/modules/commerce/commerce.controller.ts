@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  InternalServerErrorException,
   Post,
   Query,
   Req,
@@ -76,7 +77,12 @@ export class CommerceController {
     @Headers('x-webhook-signature') signature: string | undefined,
     @Body() dto: ConfirmPaymentDto,
   ) {
-    const secret = process.env.PAYMENT_WEBHOOK_SECRET || 'dev-webhook-secret';
+    const secret =
+      process.env.PAYMENT_WEBHOOK_SECRET ||
+      (process.env.NODE_ENV === 'production' ? '' : 'dev-webhook-secret');
+    if (!secret) {
+      throw new InternalServerErrorException('PAYMENT_WEBHOOK_SECRET is not configured');
+    }
     if (!signature) {
       throw new UnauthorizedException('Missing x-webhook-signature header');
     }

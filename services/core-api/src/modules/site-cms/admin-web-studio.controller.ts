@@ -30,6 +30,10 @@ class UpdateWebStudioDto {
   @IsOptional()
   @IsObject()
   sections?: SiteConfigPayload['sections'];
+
+  @IsOptional()
+  @IsArray()
+  categories?: SiteConfigPayload['categories'];
 }
 
 class AdminReplyDto {
@@ -69,6 +73,15 @@ export class AdminWebStudioController {
     @Query('q') q?: string,
   ) {
     return this.siteCms.listSubscribers(req.user.organizationId, query.page, query.limit, q);
+  }
+
+  @Get('leads/waitlist')
+  listWaitlist(
+    @Req() req: { user: AuthUser },
+    @Query() query: PaginationQueryDto,
+    @Query('q') q?: string,
+  ) {
+    return this.siteCms.listCourseWaitlist(req.user.organizationId, query.page, query.limit, q);
   }
 
   @Get('support/sessions')

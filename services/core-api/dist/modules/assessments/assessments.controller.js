@@ -103,8 +103,11 @@ let AssessmentsController = class AssessmentsController {
     listForCourse(req, courseId) {
         return this.assessmentsService.listCourseAssessments(req.user.organizationId, courseId);
     }
-    getForStudent(assessmentId) {
-        return this.assessmentsService.getAssessmentForStudent(assessmentId);
+    listForStudentCourse(req, courseId) {
+        return this.assessmentsService.listCourseAssessmentsForStudent(req.user.organizationId, courseId);
+    }
+    getForStudent(req, assessmentId) {
+        return this.assessmentsService.getAssessmentForStudent(req.user.organizationId, assessmentId);
     }
     listSubmissions(req, assessmentId) {
         return this.assessmentsService.listSubmissions(req.user.organizationId, assessmentId);
@@ -143,10 +146,19 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], AssessmentsController.prototype, "listForCourse", null);
 __decorate([
-    (0, common_1.Get)(':assessmentId'),
-    __param(0, (0, common_1.Param)('assessmentId')),
+    (0, common_1.Get)('courses/:courseId/student'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('courseId')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String]),
+    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:returntype", void 0)
+], AssessmentsController.prototype, "listForStudentCourse", null);
+__decorate([
+    (0, common_1.Get)(':assessmentId'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Param)('assessmentId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String]),
     __metadata("design:returntype", void 0)
 ], AssessmentsController.prototype, "getForStudent", null);
 __decorate([

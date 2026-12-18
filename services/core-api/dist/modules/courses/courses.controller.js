@@ -479,7 +479,7 @@ let PublicCoursesController = class PublicCoursesController {
     }
     async listPublic(query, org) {
         const orgId = await this.coursesService.resolvePublicOrganizationId(org);
-        return this.coursesService.listPublishedCourses(orgId, query.page, query.limit);
+        return this.coursesService.listPublicCatalog(orgId, query.page, query.limit);
     }
     async searchPublic(q = '', org) {
         const orgId = await this.coursesService.resolvePublicOrganizationId(org);
