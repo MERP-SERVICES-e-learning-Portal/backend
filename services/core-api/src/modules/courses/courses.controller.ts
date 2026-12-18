@@ -215,7 +215,12 @@ export class CoursesController {
     @Param('courseId') courseId: string,
     @Body() dto: UpdateCourseStatusDto,
   ) {
-    return this.coursesService.updateCourseStatus(req.user.organizationId, courseId, dto.status);
+    return this.coursesService.updateCourseStatus(
+      req.user.organizationId,
+      courseId,
+      dto.status,
+      req.user.role,
+    );
   }
 
   @Roles(Role.INSTRUCTOR, Role.ORG_ADMIN, Role.SUPER_ADMIN)

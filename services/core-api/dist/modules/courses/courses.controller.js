@@ -269,7 +269,7 @@ let CoursesController = class CoursesController {
         return this.coursesService.updateCourse(req.user.organizationId, courseId, dto);
     }
     updateStatus(req, courseId, dto) {
-        return this.coursesService.updateCourseStatus(req.user.organizationId, courseId, dto.status);
+        return this.coursesService.updateCourseStatus(req.user.organizationId, courseId, dto.status, req.user.role);
     }
     addModule(req, courseId, dto) {
         return this.coursesService.addModule(req.user.organizationId, courseId, dto);

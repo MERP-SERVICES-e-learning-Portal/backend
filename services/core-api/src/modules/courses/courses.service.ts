@@ -74,6 +74,8 @@ export class CoursesService {
       if (updated.count === 0) {
         throw new ConflictException('Course was modified concurrently; please refresh.');
       }
+      await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+      await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
       return this.prisma.course.findUniqueOrThrow({ where: { id: courseId } });
     }
 
@@ -268,16 +270,33 @@ export class CoursesService {
     return course;
   }
 
-  async updateCourseStatus(organizationId: string, courseId: string, status: CourseStatus) {
+  async updateCourseStatus(
+    organizationId: string,
+    courseId: string,
+    status: CourseStatus,
+    actorRole?: Role,
+  ) {
     const existing = await this.prisma.course.findFirst({
       where: { id: courseId, organizationId },
     });
     if (!existing) throw new NotFoundException('Course not found');
 
-    return this.prisma.course.update({
+    if (
+      (status === CourseStatus.PUBLISHED || status === CourseStatus.ARCHIVED) &&
+      actorRole !== Role.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException(
+        `Direct transition to ${status} requires Super Admin approval. Submit a governance request instead.`,
+      );
+    }
+
+    const updated = await this.prisma.course.update({
       where: { id: courseId },
-      data: { status },
+      data: { status, version: { increment: 1 } },
     });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+    await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+    return updated;
   }
 
   async searchCourses(organizationId: string, query: string) {
@@ -413,9 +432,27 @@ export class CoursesService {
   async deleteModule(organizationId: string, moduleId: string) {
     const mod = await this.prisma.module.findFirst({
       where: { id: moduleId, course: { organizationId } },
+      include: { lessons: { select: { id: true } } },
     });
     if (!mod) throw new NotFoundException('Module not found');
+
+    const lessonIds = mod.lessons.map((l) => l.id);
+    if (lessonIds.length > 0) {
+      const [progressCount, submissionCount] = await Promise.all([
+        this.prisma.lessonProgress.count({ where: { lessonId: { in: lessonIds } } }),
+        this.prisma.submission.count({
+          where: { assessment: { lessonId: { in: lessonIds } } },
+        }),
+      ]);
+      if (progressCount > 0 || submissionCount > 0) {
+        throw new ConflictException(
+          'Cannot delete module with active student progress or assessment submissions; archive the course instead.',
+        );
+      }
+    }
+
     await this.prisma.module.delete({ where: { id: moduleId } });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
     return { deleted: true };
   }
 
@@ -436,7 +473,19 @@ export class CoursesService {
       where: { id: lessonId, module: { course: { organizationId } } },
     });
     if (!lesson) throw new NotFoundException('Lesson not found');
+
+    const [progressCount, submissionCount] = await Promise.all([
+      this.prisma.lessonProgress.count({ where: { lessonId } }),
+      this.prisma.submission.count({ where: { assessment: { lessonId } } }),
+    ]);
+    if (progressCount > 0 || submissionCount > 0) {
+      throw new ConflictException(
+        'Cannot delete lesson with active student progress or assessment submissions; archive the course instead.',
+      );
+    }
+
     await this.prisma.lesson.delete({ where: { id: lessonId } });
+    await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
     return { deleted: true };
   }
 }

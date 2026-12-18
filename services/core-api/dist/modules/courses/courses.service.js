@@ -61,6 +61,8 @@ let CoursesService = class CoursesService {
             if (updated.count === 0) {
                 throw new common_1.ConflictException('Course was modified concurrently; please refresh.');
             }
+            await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+            await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
             return this.prisma.course.findUniqueOrThrow({ where: { id: courseId } });
         }
         const saved = await this.prisma.course.update({
@@ -233,16 +235,23 @@ let CoursesService = class CoursesService {
             throw new common_1.NotFoundException('Course not found');
         return course;
     }
-    async updateCourseStatus(organizationId, courseId, status) {
+    async updateCourseStatus(organizationId, courseId, status, actorRole) {
         const existing = await this.prisma.course.findFirst({
             where: { id: courseId, organizationId },
         });
         if (!existing)
             throw new common_1.NotFoundException('Course not found');
-        return this.prisma.course.update({
+        if ((status === client_1.CourseStatus.PUBLISHED || status === client_1.CourseStatus.ARCHIVED) &&
+            actorRole !== client_1.Role.SUPER_ADMIN) {
+            throw new common_1.ForbiddenException(`Direct transition to ${status} requires Super Admin approval. Submit a governance request instead.`);
+        }
+        const updated = await this.prisma.course.update({
             where: { id: courseId },
-            data: { status },
+            data: { status, version: { increment: 1 } },
         });
+        await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+        await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+        return updated;
     }
     async searchCourses(organizationId, query) {
         return this.prisma.course.findMany({
@@ -349,10 +358,24 @@ let CoursesService = class CoursesService {
     async deleteModule(organizationId, moduleId) {
         const mod = await this.prisma.module.findFirst({
             where: { id: moduleId, course: { organizationId } },
+            include: { lessons: { select: { id: true } } },
         });
         if (!mod)
             throw new common_1.NotFoundException('Module not found');
+        const lessonIds = mod.lessons.map((l) => l.id);
+        if (lessonIds.length > 0) {
+            const [progressCount, submissionCount] = await Promise.all([
+                this.prisma.lessonProgress.count({ where: { lessonId: { in: lessonIds } } }),
+                this.prisma.submission.count({
+                    where: { assessment: { lessonId: { in: lessonIds } } },
+                }),
+            ]);
+            if (progressCount > 0 || submissionCount > 0) {
+                throw new common_1.ConflictException('Cannot delete module with active student progress or assessment submissions; archive the course instead.');
+            }
+        }
         await this.prisma.module.delete({ where: { id: moduleId } });
+        await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
         return { deleted: true };
     }
     async updateLesson(organizationId, lessonId, dto) {
@@ -369,7 +392,15 @@ let CoursesService = class CoursesService {
         });
         if (!lesson)
             throw new common_1.NotFoundException('Lesson not found');
+        const [progressCount, submissionCount] = await Promise.all([
+            this.prisma.lessonProgress.count({ where: { lessonId } }),
+            this.prisma.submission.count({ where: { assessment: { lessonId } } }),
+        ]);
+        if (progressCount > 0 || submissionCount > 0) {
+            throw new common_1.ConflictException('Cannot delete lesson with active student progress or assessment submissions; archive the course instead.');
+        }
         await this.prisma.lesson.delete({ where: { id: lessonId } });
+        await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
         return { deleted: true };
     }
 };
