@@ -42,6 +42,15 @@ let JwtAuthGuard = class JwtAuthGuard {
             if (await this.redis.isUserSuspended(payload.sub)) {
                 throw new common_1.UnauthorizedException('Account has been suspended');
             }
+            if (payload.idleCheck && payload.jti) {
+                const idleTtl = Math.max(60, Number(process.env.SESSION_IDLE_TTL_SECONDS || 1800));
+                const activeKey = `session:active:${payload.jti}`;
+                const active = await this.redis.client.get(activeKey);
+                if (!active) {
+                    throw new common_1.UnauthorizedException('Session expired due to inactivity');
+                }
+                await this.redis.client.expire(activeKey, idleTtl).catch(() => undefined);
+            }
             if ((payload.role === client_1.Role.INSTRUCTOR || payload.role === client_1.Role.ORG_ADMIN) &&
                 payload.verificationStatus !== client_1.VerificationStatus.VERIFIED) {
                 const cachedVerified = await this.redis.client.get(`user:verified:${payload.sub}`);

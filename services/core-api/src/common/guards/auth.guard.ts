@@ -17,6 +17,7 @@ export interface AuthUser {
   organizationId: string;
   role: Role;
   verificationStatus?: VerificationStatus;
+  idleCheck?: boolean;
   jti: string;
 }
 
@@ -47,6 +48,15 @@ export class JwtAuthGuard implements CanActivate {
       }
       if (await this.redis.isUserSuspended(payload.sub)) {
         throw new UnauthorizedException('Account has been suspended');
+      }
+      if (payload.idleCheck && payload.jti) {
+        const idleTtl = Math.max(60, Number(process.env.SESSION_IDLE_TTL_SECONDS || 1800));
+        const activeKey = `session:active:${payload.jti}`;
+        const active = await this.redis.client.get(activeKey);
+        if (!active) {
+          throw new UnauthorizedException('Session expired due to inactivity');
+        }
+        await this.redis.client.expire(activeKey, idleTtl).catch(() => undefined);
       }
       if (
         (payload.role === Role.INSTRUCTOR || payload.role === Role.ORG_ADMIN) &&
