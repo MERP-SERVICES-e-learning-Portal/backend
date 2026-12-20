@@ -1,9 +1,10 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CourseStatus, Role } from '@prisma/client';
-import { IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
+import { IdentityProvisioningService } from '../auth/identity-provisioning.service';
 import { CoursesService } from './courses.service';
 
 class CreateCourseDto {
@@ -351,10 +352,40 @@ export class CoursesController {
   }
 }
 
+class OnboardStudentDto {
+  @IsString()
+  firstName!: string;
+
+  @IsString()
+  lastName!: string;
+
+  @IsEmail()
+  email!: string;
+}
+
 @ApiTags('Public Course Catalog')
 @Controller('public/courses')
 export class PublicCoursesController {
-  constructor(private readonly coursesService: CoursesService) {}
+  constructor(
+    private readonly coursesService: CoursesService,
+    private readonly identityProvisioning: IdentityProvisioningService,
+  ) {}
+
+  @Post(':courseId/onboard')
+  async onboardStudent(
+    @Param('courseId') courseId: string,
+    @Body() dto: OnboardStudentDto,
+    @Query('org') org?: string,
+  ) {
+    const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+    return this.identityProvisioning.provisionStudentForCourse({
+      organizationId: orgId,
+      firstName: dto.firstName,
+      lastName: dto.lastName,
+      personalEmail: dto.email,
+      courseId,
+    });
+  }
 
   @Get()
   async listPublic(

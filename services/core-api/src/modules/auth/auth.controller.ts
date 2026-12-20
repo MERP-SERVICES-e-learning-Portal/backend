@@ -79,14 +79,19 @@ function parseCookieValue(header: string | string[] | undefined, name: string): 
   return undefined;
 }
 
-function setRefreshCookie(res: Response, token: string): void {
+class MfaCodeDto {
+  @IsString()
+  code!: string;
+}
+
+function setRefreshCookie(res: Response, token: string, maxAgeMs = 7 * 24 * 60 * 60 * 1000): void {
   const isProd = process.env.NODE_ENV === 'production';
   res.cookie(REFRESH_COOKIE, token, {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? 'strict' : 'lax',
     path: '/api/v1/auth',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: maxAgeMs,
   });
 }
 
@@ -125,7 +130,7 @@ export class AuthController {
   @Post('register')
   async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
     const session = await this.authService.register(dto);
-    setRefreshCookie(res, session.refreshToken);
+    setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
     return session;
   }
 
@@ -141,7 +146,7 @@ export class AuthController {
       ipAddress: req.ip,
       userAgent: Array.isArray(ua) ? ua[0] : ua,
     });
-    setRefreshCookie(res, session.refreshToken);
+    setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
     return session;
   }
 
@@ -160,7 +165,7 @@ export class AuthController {
       ipAddress: req.ip,
       userAgent: Array.isArray(ua) ? ua[0] : ua,
     });
-    setRefreshCookie(res, session.refreshToken);
+    setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
     return session;
   }
 
@@ -216,6 +221,34 @@ export class AuthController {
   @Post('sessions/revoke-all')
   revokeAllSessions(@Req() req: { user: AuthUser }) {
     return this.authService.revokeAllSessions(req.user.sub);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('mfa/setup')
+  setupMfa(@Req() req: { user: AuthUser }) {
+    return this.authService.setupMfa(req.user.sub);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('mfa/enable')
+  enableMfa(@Req() req: { user: AuthUser }, @Body() dto: MfaCodeDto) {
+    return this.authService.enableMfa(req.user.sub, dto.code);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('mfa/verify-stepup')
+  verifyStepUp(@Req() req: { user: AuthUser }, @Body() dto: MfaCodeDto) {
+    return this.authService.verifyMfaStepUp(req.user.sub, req.user.jti, dto.code);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('mfa/disable')
+  disableMfa(@Req() req: { user: AuthUser }, @Body() dto: MfaCodeDto) {
+    return this.authService.disableMfa(req.user.sub, dto.code);
   }
 
   @ApiBearerAuth()

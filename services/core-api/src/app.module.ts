@@ -14,6 +14,7 @@ import { AssessmentsController } from './modules/assessments/assessments.control
 import { AssessmentsService } from './modules/assessments/assessments.service';
 import { AuthController } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
+import { IdentityProvisioningService } from './modules/auth/identity-provisioning.service';
 import { AutomationController } from './modules/automation/automation.controller';
 import { AutomationService } from './modules/automation/automation.service';
 import { OutboxService } from './modules/automation/outbox.service';
@@ -23,6 +24,7 @@ import { CertificatesService } from './modules/certificates/certificates.service
 import { CommerceController } from './modules/commerce/commerce.controller';
 import { CommerceService } from './modules/commerce/commerce.service';
 import { CommercialPlansService } from './modules/commerce/commercial-plans.service';
+import { PersonalizedOffersService } from './modules/commerce/personalized-offers.service';
 import { PaystackProvider } from './modules/commerce/providers/paystack.provider';
 import { StripeProvider } from './modules/commerce/providers/stripe.provider';
 import { CoursesController, PublicCoursesController } from './modules/courses/courses.controller';
@@ -99,6 +101,8 @@ import { VerificationService } from './modules/verification/verification.service
     CertificatesService,
     CommerceService,
     CommercialPlansService,
+    PersonalizedOffersService,
+    IdentityProvisioningService,
     PaystackProvider,
     StripeProvider,
     AutomationService,

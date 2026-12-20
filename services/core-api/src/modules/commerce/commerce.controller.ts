@@ -19,6 +19,7 @@ import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { CommerceService } from './commerce.service';
 import { CommercialPlansService } from './commercial-plans.service';
+import { PersonalizedOffersService } from './personalized-offers.service';
 import { PaystackProvider } from './providers/paystack.provider';
 import { StripeProvider } from './providers/stripe.provider';
 
@@ -114,15 +115,32 @@ class InviteTeamSeatDto {
   email!: string;
 }
 
+class CheckoutOfferDto {
+  @IsOptional()
+  @IsString()
+  callbackUrl?: string;
+}
+
 @ApiTags('E-Commerce & Orders')
 @Controller('commerce')
 export class CommerceController {
   constructor(
     private readonly commerceService: CommerceService,
     private readonly commercialPlans: CommercialPlansService,
+    private readonly personalizedOffers: PersonalizedOffersService,
     private readonly paystack: PaystackProvider,
     private readonly stripe: StripeProvider,
   ) {}
+
+  @Get('offers/:token')
+  getOffer(@Param('token') token: string) {
+    return this.personalizedOffers.getOfferByToken(token);
+  }
+
+  @Post('offers/:token/checkout')
+  checkoutOffer(@Param('token') token: string, @Body() dto: CheckoutOfferDto) {
+    return this.personalizedOffers.checkoutOffer(token, dto.callbackUrl);
+  }
 
   @Get('plans')
   getPlans() {

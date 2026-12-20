@@ -224,4 +224,105 @@ export class MailService {
     }
     await this.transporter.sendMail({ from: this.fromAddress, to, ...tpl }).catch(() => undefined);
   }
+
+  /** Sends branded LMS onboarding credentials to the learner's personal email (never logs plaintext password). */
+  async sendOnboardingCredentialsEmail(input: {
+    organizationId: string;
+    userId: string;
+    toEmail: string;
+    fullName: string;
+    lmsEmail: string;
+    tempPassword: string;
+    courseTitle: string;
+    lmsUrl: string;
+  }): Promise<string> {
+    const html = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="margin:0 0 12px;color:#0f172a;">Welcome to MERP Academy, ${input.fullName}!</h2>
+        <p style="color:#334155;font-size:15px;line-height:1.6;">
+          Your institutional LMS account is ready for <strong>${input.courseTitle}</strong>. Your first 2 modules are unlocked immediately.
+        </p>
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin:18px 0;">
+          <p style="margin:0 0 6px;font-size:13px;color:#64748b;">LMS Login Email</p>
+          <p style="margin:0 0 12px;font-size:15px;font-weight:700;color:#0f172a;">${input.lmsEmail}</p>
+          <p style="margin:0 0 6px;font-size:13px;color:#64748b;">Temporary Password (change on first login)</p>
+          <p style="margin:0;font-size:15px;font-weight:700;font-family:monospace;color:#0f172a;">${input.tempPassword}</p>
+        </div>
+        <a href="${input.lmsUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">
+          Open MERP LMS &amp; Start Learning
+        </a>
+        <p style="color:#64748b;font-size:12px;margin-top:18px;">
+          For your security, you will be prompted to set a permanent password on your first sign-in.
+        </p>
+      </div>
+    `;
+    return this.enqueueEmail({
+      organizationId: input.organizationId,
+      userId: input.userId,
+      toEmail: input.toEmail,
+      category: EmailCategory.ONBOARDING_CREDENTIALS,
+      templateKey: 'student_onboarding_credentials',
+      subject: `Your MERP Academy LMS Login Credentials — ${input.courseTitle}`,
+      html,
+      text: `Welcome ${input.fullName}! Log in at ${input.lmsUrl} with ${input.lmsEmail} and temporary password ${input.tempPassword}.`,
+    });
+  }
+
+  /** Sends personalized Module 2 discount offer & countdown reminder with unique /pay/:token link. */
+  async sendOfferReminderEmail(input: {
+    organizationId: string;
+    userId: string;
+    enrollmentId: string;
+    toEmail: string;
+    fullName: string;
+    courseTitle: string;
+    promoCode: string;
+    discountPct: number;
+    originalAmountCents: number;
+    discountedAmountCents: number;
+    currency: string;
+    daysRemaining: number;
+    payUrl: string;
+  }): Promise<string> {
+    const fmt = (cents: number) => `${input.currency} ${(cents / 100).toLocaleString()}`;
+    const urgency =
+      input.daysRemaining <= 1
+        ? 'Final 24 hours before your offer expires'
+        : `${input.daysRemaining} days left to lock in your discount`;
+    const html = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <p style="color:#2563eb;font-size:12px;font-weight:700;text-transform:uppercase;margin:0 0 8px;">${urgency}</p>
+        <h2 style="margin:0 0 12px;color:#0f172a;">You earned ${input.discountPct}% OFF ${input.courseTitle}</h2>
+        <p style="color:#334155;font-size:15px;line-height:1.6;">
+          Hi ${input.fullName}, congrats on finishing your first 2 modules! Unlock all remaining modules, AI Tutor support, capstone labs, and your verified certificate at your exclusive rate:
+        </p>
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin:18px 0;">
+          <p style="margin:0 0 4px;font-size:13px;color:#64748b;">Your Personal Promo Code</p>
+          <p style="margin:0 0 12px;font-size:18px;font-weight:800;font-family:monospace;color:#0f172a;">${input.promoCode}</p>
+          <p style="margin:0;font-size:15px;color:#0f172a;">
+            <span style="text-decoration:line-through;color:#94a3b8;">${fmt(input.originalAmountCents)}</span>
+            <strong style="margin-left:8px;color:#16a34a;">${fmt(input.discountedAmountCents)}</strong>
+            <span style="font-size:12px;color:#64748b;"> (${input.discountPct}% off)</span>
+          </p>
+        </div>
+        <a href="${input.payUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;">
+          Complete Enrollment with My ${input.discountPct}% Discount
+        </a>
+        <p style="color:#64748b;font-size:12px;margin-top:18px;">
+          This personalized link is tied exclusively to your MERP Academy account. Once expired, tuition returns to ${fmt(input.originalAmountCents)}.
+        </p>
+      </div>
+    `;
+    return this.enqueueEmail({
+      organizationId: input.organizationId,
+      userId: input.userId,
+      enrollmentId: input.enrollmentId,
+      toEmail: input.toEmail,
+      category: EmailCategory.OFFER_REMINDER,
+      templateKey: 'module2_offer_reminder',
+      subject: `${input.fullName}, ${input.discountPct}% OFF ${input.courseTitle} (${urgency})`,
+      html,
+      text: `Hi ${input.fullName}, you earned ${input.discountPct}% OFF ${input.courseTitle} with code ${input.promoCode}. Pay securely before expiry at ${input.payUrl}`,
+    });
+  }
 }

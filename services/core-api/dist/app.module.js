@@ -23,6 +23,7 @@ const assessments_controller_1 = require("./modules/assessments/assessments.cont
 const assessments_service_1 = require("./modules/assessments/assessments.service");
 const auth_controller_1 = require("./modules/auth/auth.controller");
 const auth_service_1 = require("./modules/auth/auth.service");
+const identity_provisioning_service_1 = require("./modules/auth/identity-provisioning.service");
 const automation_controller_1 = require("./modules/automation/automation.controller");
 const automation_service_1 = require("./modules/automation/automation.service");
 const outbox_service_1 = require("./modules/automation/outbox.service");
@@ -32,6 +33,7 @@ const certificates_service_1 = require("./modules/certificates/certificates.serv
 const commerce_controller_1 = require("./modules/commerce/commerce.controller");
 const commerce_service_1 = require("./modules/commerce/commerce.service");
 const commercial_plans_service_1 = require("./modules/commerce/commercial-plans.service");
+const personalized_offers_service_1 = require("./modules/commerce/personalized-offers.service");
 const paystack_provider_1 = require("./modules/commerce/providers/paystack.provider");
 const stripe_provider_1 = require("./modules/commerce/providers/stripe.provider");
 const courses_controller_1 = require("./modules/courses/courses.controller");
@@ -111,6 +113,8 @@ exports.AppModule = AppModule = __decorate([
             certificates_service_1.CertificatesService,
             commerce_service_1.CommerceService,
             commercial_plans_service_1.CommercialPlansService,
+            personalized_offers_service_1.PersonalizedOffersService,
+            identity_provisioning_service_1.IdentityProvisioningService,
             paystack_provider_1.PaystackProvider,
             stripe_provider_1.StripeProvider,
             automation_service_1.AutomationService,

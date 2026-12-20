@@ -5,6 +5,7 @@ import { IsEnum, IsOptional, IsString } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser, JwtAuthGuard, Roles, RolesGuard } from '../../common/guards/auth.guard';
 import { MailService } from '../../common/mail/mail.service';
+import { IdentityProvisioningService } from '../auth/identity-provisioning.service';
 import { AutomationService } from '../automation/automation.service';
 import { GovernanceService } from './governance.service';
 
@@ -36,6 +37,7 @@ export class AdminController {
     private readonly governanceService: GovernanceService,
     private readonly automationService: AutomationService,
     private readonly mailService: MailService,
+    private readonly identityProvisioning: IdentityProvisioningService,
   ) {}
 
   @Get('dashboard')
@@ -73,6 +75,12 @@ export class AdminController {
   @Get('students/:userId')
   getStudentDetail(@Req() req: { user: AuthUser }, @Param('userId') userId: string) {
     return this.governanceService.getStudentDetail(req.user.organizationId, userId);
+  }
+
+  @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)
+  @Post('students/:userId/resend-credentials')
+  resendStudentCredentials(@Req() req: { user: AuthUser }, @Param('userId') userId: string) {
+    return this.identityProvisioning.resendStudentCredentials(req.user.organizationId, userId);
   }
 
   @Roles(Role.ORG_ADMIN, Role.SUPER_ADMIN)

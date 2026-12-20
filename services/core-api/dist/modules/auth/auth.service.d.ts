@@ -24,7 +24,9 @@ export declare class AuthService {
             email: string;
             fullName: string;
             verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+            mfaEnabled: boolean;
         } | null;
+        maxAgeMs: number;
     }>;
     login(email: string, password: string, organizationSlug?: string, meta?: {
         ipAddress?: string;
@@ -39,7 +41,9 @@ export declare class AuthService {
             email: string;
             fullName: string;
             verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+            mfaEnabled: boolean;
         } | null;
+        maxAgeMs: number;
     }>;
     refresh(refreshToken: string, meta?: {
         ipAddress?: string;
@@ -54,7 +58,9 @@ export declare class AuthService {
             email: string;
             fullName: string;
             verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+            mfaEnabled: boolean;
         } | null;
+        maxAgeMs: number;
     }>;
     getProfile(userId: string): Promise<{
         id: string;
@@ -101,6 +107,20 @@ export declare class AuthService {
     }>;
     confirmPasswordReset(token: string, newPassword: string): Promise<{
         reset: boolean;
+    }>;
+    setupMfa(userId: string): Promise<{
+        secret: string;
+        otpauthUri: string;
+    }>;
+    enableMfa(userId: string, code: string): Promise<{
+        mfaEnabled: boolean;
+    }>;
+    verifyMfaStepUp(userId: string, jti: string, code: string): Promise<{
+        verified: boolean;
+        expiresInSeconds: number;
+    }>;
+    disableMfa(userId: string, code: string): Promise<{
+        mfaEnabled: boolean;
     }>;
     private issueTokens;
 }

@@ -77,9 +77,11 @@ export class CommerceService {
         !coupon ||
         !coupon.isActive ||
         coupon.usedCount >= coupon.maxUses ||
-        (coupon.expiresAt && coupon.expiresAt < new Date())
+        (coupon.expiresAt && coupon.expiresAt < new Date()) ||
+        (coupon.userId && coupon.userId !== userId) ||
+        (coupon.courseId && coupon.courseId !== courseId)
       ) {
-        throw new BadRequestException('Invalid or expired coupon code');
+        throw new BadRequestException('Invalid, expired, or ineligible coupon code');
       }
       couponId = coupon.id;
       finalAmount = Math.max(0, Math.round(course.priceCents * (1 - coupon.discountPct / 100)));
@@ -349,6 +351,10 @@ export class CommerceService {
             data: { usedCount: { increment: 1 } },
           });
         }
+        await tx.personalizedOffer.updateMany({
+          where: { couponId: updated.couponId, redeemedAt: null },
+          data: { redeemedAt: new Date() },
+        });
       }
 
       await tx.enrollment.upsert({

@@ -116,6 +116,8 @@ enum EmailCategory {
   GOVERNANCE_ALERT
   MARKETING_CAMPAIGN
   EVENT_CONFIRMATION
+  ONBOARDING_CREDENTIALS
+  OFFER_REMINDER
 }
 
 enum CampaignStatus {
@@ -205,12 +207,19 @@ model User {
   id                 String             @id @default(uuid()) @db.Uuid
   organizationId     String             @db.Uuid
   email              String
+  personalEmail      String?
+  firstName          String?
+  lastName           String?
+  mustChangePassword Boolean            @default(false)
+  onboardedAt        DateTime?
   passwordHash       String
   fullName           String
   role               Role               @default(STUDENT)
   verificationStatus VerificationStatus @default(UNVERIFIED)
   emailVerifiedAt    DateTime?
   isActive           Boolean            @default(true)
+  mfaEnabled         Boolean            @default(false)
+  mfaSecret          String?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -237,6 +246,7 @@ model User {
   @@unique([organizationId, email])
   @@index([email])
   @@index([organizationId, role])
+  @@index([organizationId, personalEmail])
   @@index([organizationId, verificationStatus])
 }
 
@@ -560,14 +570,41 @@ model Coupon {
   maxUses        Int          @default(100)
   usedCount      Int          @default(0)
   isActive       Boolean      @default(true)
+  userId         String?      @db.Uuid
+  courseId       String?      @db.Uuid
+  source         String       @default("MANUAL")
   expiresAt      DateTime?
   createdAt      DateTime     @default(now())
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   orders         Order[]
+  offers         PersonalizedOffer[]
 
   @@unique([organizationId, code])
   @@index([organizationId, isActive])
+}
+
+model PersonalizedOffer {
+  id                    String    @id @default(uuid()) @db.Uuid
+  organizationId        String    @db.Uuid
+  userId                String    @db.Uuid
+  courseId              String    @db.Uuid
+  enrollmentId          String    @db.Uuid
+  couponId              String    @db.Uuid
+  tokenHash             String    @unique
+  discountPct           Int
+  originalAmountCents   Int
+  discountedAmountCents Int
+  currency              String    @default("NGN")
+  expiresAt             DateTime
+  redeemedAt            DateTime?
+  lastReminderDay       Int       @default(-1)
+  createdAt             DateTime  @default(now())
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([organizationId, expiresAt, redeemedAt])
 }
 
 model Order {
@@ -782,19 +819,22 @@ model ApiKey {
 }
 
 model UserSession {
-  id           String    @id @default(uuid()) @db.Uuid
-  userId       String    @db.Uuid
-  tokenHash    String    @unique
-  ipAddress    String?
-  userAgent    String?
-  lastActiveAt DateTime  @default(now())
-  expiresAt    DateTime
-  revokedAt    DateTime?
-  createdAt    DateTime  @default(now())
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @db.Uuid
+  tokenHash       String    @unique
+  familyId        String?
+  familyCreatedAt DateTime?
+  ipAddress       String?
+  userAgent       String?
+  lastActiveAt    DateTime  @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
 
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
+  @@index([familyId])
   @@index([expiresAt])
 }
 

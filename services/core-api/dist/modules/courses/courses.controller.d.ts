@@ -1,6 +1,7 @@
 import { CourseStatus } from '@prisma/client';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { AuthUser } from '../../common/guards/auth.guard';
+import { IdentityProvisioningService } from '../auth/identity-provisioning.service';
 import { CoursesService } from './courses.service';
 declare class CreateCourseDto {
     title: string;
@@ -329,9 +330,29 @@ export declare class CoursesController {
         citations?: unknown[];
     }>;
 }
+declare class OnboardStudentDto {
+    firstName: string;
+    lastName: string;
+    email: string;
+}
 export declare class PublicCoursesController {
     private readonly coursesService;
-    constructor(coursesService: CoursesService);
+    private readonly identityProvisioning;
+    constructor(coursesService: CoursesService, identityProvisioning: IdentityProvisioningService);
+    onboardStudent(courseId: string, dto: OnboardStudentDto, org?: string): Promise<{
+        user: {
+            id: string;
+            lmsEmail: string;
+            personalEmail: string;
+            fullName: string;
+            mustChangePassword: boolean;
+        };
+        enrollmentId: string;
+        courseId: string;
+        courseTitle: string;
+        isNewAccount: boolean;
+        lmsPortalUrl: string;
+    }>;
     listPublic(query: PaginationQueryDto, org?: string): Promise<import("../../common/dto/pagination.dto").PaginatedResult<{
         instructor: {
             id: string;

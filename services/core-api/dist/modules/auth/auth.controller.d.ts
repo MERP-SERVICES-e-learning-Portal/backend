@@ -26,6 +26,9 @@ declare class ResetPasswordDto {
     token: string;
     newPassword: string;
 }
+declare class MfaCodeDto {
+    code: string;
+}
 declare class UpdateProfileDto {
     fullName: string;
 }
@@ -46,7 +49,9 @@ export declare class AuthController {
             email: string;
             fullName: string;
             verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+            mfaEnabled: boolean;
         } | null;
+        maxAgeMs: number;
     }>;
     login(dto: LoginDto, req: {
         ip?: string;
@@ -61,7 +66,9 @@ export declare class AuthController {
             email: string;
             fullName: string;
             verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+            mfaEnabled: boolean;
         } | null;
+        maxAgeMs: number;
     }>;
     refresh(dto: RefreshDto, req: {
         ip?: string;
@@ -76,7 +83,9 @@ export declare class AuthController {
             email: string;
             fullName: string;
             verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+            mfaEnabled: boolean;
         } | null;
+        maxAgeMs: number;
     }>;
     forgotPassword(dto: ForgotPasswordDto): Promise<{
         message: string;
@@ -132,6 +141,28 @@ export declare class AuthController {
         user: AuthUser;
     }): Promise<{
         revokedCount: number;
+    }>;
+    setupMfa(req: {
+        user: AuthUser;
+    }): Promise<{
+        secret: string;
+        otpauthUri: string;
+    }>;
+    enableMfa(req: {
+        user: AuthUser;
+    }, dto: MfaCodeDto): Promise<{
+        mfaEnabled: boolean;
+    }>;
+    verifyStepUp(req: {
+        user: AuthUser;
+    }, dto: MfaCodeDto): Promise<{
+        verified: boolean;
+        expiresInSeconds: number;
+    }>;
+    disableMfa(req: {
+        user: AuthUser;
+    }, dto: MfaCodeDto): Promise<{
+        mfaEnabled: boolean;
     }>;
     logout(req: {
         user: AuthUser;

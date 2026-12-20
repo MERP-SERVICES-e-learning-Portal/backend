@@ -120,14 +120,21 @@ function parseCookieValue(header, name) {
     }
     return undefined;
 }
-function setRefreshCookie(res, token) {
+class MfaCodeDto {
+    code;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], MfaCodeDto.prototype, "code", void 0);
+function setRefreshCookie(res, token, maxAgeMs = 7 * 24 * 60 * 60 * 1000) {
     const isProd = process.env.NODE_ENV === 'production';
     res.cookie(REFRESH_COOKIE, token, {
         httpOnly: true,
         secure: isProd,
         sameSite: isProd ? 'strict' : 'lax',
         path: '/api/v1/auth',
-        maxAge: 7 * 24 * 60 * 60 * 1000,
+        maxAge: maxAgeMs,
     });
 }
 function clearRefreshCookie(res) {
@@ -167,7 +174,7 @@ let AuthController = class AuthController {
     }
     async register(dto, res) {
         const session = await this.authService.register(dto);
-        setRefreshCookie(res, session.refreshToken);
+        setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
         return session;
     }
     async login(dto, req, res) {
@@ -176,7 +183,7 @@ let AuthController = class AuthController {
             ipAddress: req.ip,
             userAgent: Array.isArray(ua) ? ua[0] : ua,
         });
-        setRefreshCookie(res, session.refreshToken);
+        setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
         return session;
     }
     async refresh(dto, req, res) {
@@ -189,7 +196,7 @@ let AuthController = class AuthController {
             ipAddress: req.ip,
             userAgent: Array.isArray(ua) ? ua[0] : ua,
         });
-        setRefreshCookie(res, session.refreshToken);
+        setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
         return session;
     }
     forgotPassword(dto) {
@@ -215,6 +222,18 @@ let AuthController = class AuthController {
     }
     revokeAllSessions(req) {
         return this.authService.revokeAllSessions(req.user.sub);
+    }
+    setupMfa(req) {
+        return this.authService.setupMfa(req.user.sub);
+    }
+    enableMfa(req, dto) {
+        return this.authService.enableMfa(req.user.sub, dto.code);
+    }
+    verifyStepUp(req, dto) {
+        return this.authService.verifyMfaStepUp(req.user.sub, req.user.jti, dto.code);
+    }
+    disableMfa(req, dto) {
+        return this.authService.disableMfa(req.user.sub, dto.code);
     }
     async logout(req, body, res) {
         const cookieToken = parseCookieValue(req.headers?.cookie, REFRESH_COOKIE);
@@ -325,6 +344,45 @@ __decorate([
     __metadata("design:paramtypes", [Object]),
     __metadata("design:returntype", void 0)
 ], AuthController.prototype, "revokeAllSessions", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Post)('mfa/setup'),
+    __param(0, (0, common_1.Req)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "setupMfa", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Post)('mfa/enable'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, MfaCodeDto]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "enableMfa", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Post)('mfa/verify-stepup'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, MfaCodeDto]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "verifyStepUp", null);
+__decorate([
+    (0, swagger_1.ApiBearerAuth)(),
+    (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
+    (0, common_1.Post)('mfa/disable'),
+    __param(0, (0, common_1.Req)()),
+    __param(1, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, MfaCodeDto]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "disableMfa", null);
 __decorate([
     (0, swagger_1.ApiBearerAuth)(),
     (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),

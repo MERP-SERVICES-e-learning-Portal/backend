@@ -19,6 +19,12 @@ import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
+import {
+  buildOtpAuthUri,
+  generateTotpSecret,
+  getSessionPolicy,
+  verifyTotpCode,
+} from './session-security';
 
 @Injectable()
 export class AuthService {
@@ -198,25 +204,65 @@ export class AuthService {
         organizationId: string;
         role: Role;
         jti: string;
+        familyId?: string;
+        familyCreatedAt?: number;
         type?: string;
       }>(refreshToken, {
         secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
       });
 
-      if (payload.type !== 'refresh' || (payload.jti && (await this.redis.isTokenRevoked(payload.jti)))) {
+      if (payload.type !== 'refresh') {
         throw new UnauthorizedException('Invalid refresh token');
       }
+
+      const familyId = payload.familyId;
+      let familyCreatedAt = payload.familyCreatedAt;
 
       if (payload.jti) {
         const tokenHash = createHash('sha256').update(payload.jti).digest('hex');
         const session = await this.prisma.userSession.findUnique({ where: { tokenHash } });
-        if (session?.revokedAt) {
-          throw new UnauthorizedException('Session has been revoked');
+
+        // Token reuse detection: presenting an already-revoked token indicates potential theft.
+        if (session?.revokedAt || (await this.redis.isTokenRevoked(payload.jti))) {
+          if (familyId || session?.familyId) {
+            await this.prisma.userSession.updateMany({
+              where: { familyId: familyId || session?.familyId || '', revokedAt: null },
+              data: { revokedAt: new Date() },
+            });
+          } else {
+            await this.revokeAllSessions(payload.sub);
+          }
+          await this.prisma.auditLog
+            .create({
+              data: {
+                organizationId: payload.organizationId,
+                actorUserId: payload.sub,
+                action: 'AUTH_REFRESH_REUSE_DETECTED',
+                resourceType: 'UserSession',
+                resourceId: session?.id || payload.jti,
+                metadata: { familyId: familyId || session?.familyId, ipAddress: meta?.ipAddress },
+              },
+            })
+            .catch(() => undefined);
+          throw new UnauthorizedException('Refresh token reuse detected; session family revoked');
         }
+
+        if (session?.familyCreatedAt) {
+          familyCreatedAt = session.familyCreatedAt.getTime();
+        }
+
+        const policy = getSessionPolicy(payload.role);
+        if (familyCreatedAt && Date.now() - familyCreatedAt >= policy.absoluteMaxMs) {
+          await this.prisma.userSession
+            .updateMany({ where: { tokenHash }, data: { revokedAt: new Date() } })
+            .catch(() => undefined);
+          throw new UnauthorizedException('Session absolute lifetime exceeded; please sign in again');
+        }
+
         await this.prisma.userSession
           .updateMany({ where: { tokenHash }, data: { revokedAt: new Date() } })
           .catch(() => undefined);
-        await this.redis.revokeToken(payload.jti, 7 * 24 * 3600);
+        await this.redis.revokeToken(payload.jti, Math.ceil(policy.refreshMaxAgeMs / 1000));
       }
 
       const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
@@ -231,6 +277,8 @@ export class AuthService {
         user.role,
         user.verificationStatus,
         meta,
+        familyId,
+        familyCreatedAt ? new Date(familyCreatedAt) : undefined,
       );
     } catch {
       throw new UnauthorizedException('Invalid or expired refresh token');
@@ -411,6 +459,59 @@ export class AuthService {
     return { reset: true };
   }
 
+  async setupMfa(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    if (!user) throw new UnauthorizedException('User not found');
+    const secret = generateTotpSecret();
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { mfaSecret: secret, mfaEnabled: false },
+    });
+    return { secret, otpauthUri: buildOtpAuthUri(user.email, secret) };
+  }
+
+  async enableMfa(userId: string, code: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { mfaSecret: true },
+    });
+    if (!user?.mfaSecret || !verifyTotpCode(user.mfaSecret, code)) {
+      throw new UnauthorizedException('Invalid TOTP verification code');
+    }
+    await this.prisma.user.update({ where: { id: userId }, data: { mfaEnabled: true } });
+    return { mfaEnabled: true };
+  }
+
+  async verifyMfaStepUp(userId: string, jti: string, code: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { mfaEnabled: true, mfaSecret: true },
+    });
+    if (!user?.mfaEnabled || !user.mfaSecret || !verifyTotpCode(user.mfaSecret, code)) {
+      throw new UnauthorizedException('Invalid MFA code');
+    }
+    await this.redis.client.set(`mfa:stepup:${jti}`, '1', 'EX', 600).catch(() => undefined);
+    return { verified: true, expiresInSeconds: 600 };
+  }
+
+  async disableMfa(userId: string, code: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { mfaEnabled: true, mfaSecret: true },
+    });
+    if (!user?.mfaEnabled || !user.mfaSecret || !verifyTotpCode(user.mfaSecret, code)) {
+      throw new UnauthorizedException('Invalid MFA code');
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { mfaEnabled: false, mfaSecret: null },
+    });
+    return { mfaEnabled: false };
+  }
+
   private async issueTokens(
     sub: string,
     email: string,
@@ -418,20 +519,42 @@ export class AuthService {
     role: Role,
     verificationStatus: VerificationStatus,
     meta?: { ipAddress?: string; userAgent?: string },
+    existingFamilyId?: string,
+    existingFamilyCreatedAt?: Date,
   ) {
+    const policy = getSessionPolicy(role);
     const jti = randomUUID();
-    const payload = { sub, email, organizationId, role, verificationStatus, idleCheck: true, jti };
-    const idleTtl = Math.max(60, Number(process.env.SESSION_IDLE_TTL_SECONDS || 1800));
-    await this.redis.client.set(`session:active:${jti}`, '1', 'EX', idleTtl).catch(() => undefined);
+    const familyId = existingFamilyId || randomUUID();
+    const familyCreatedAt = existingFamilyCreatedAt || new Date();
+    const remainingMs = Math.max(
+      60_000,
+      policy.absoluteMaxMs - (Date.now() - familyCreatedAt.getTime()),
+    );
+    const payload = {
+      sub,
+      email,
+      organizationId,
+      role,
+      verificationStatus,
+      idleCheck: true,
+      jti,
+      familyId,
+      familyCreatedAt: familyCreatedAt.getTime(),
+    };
+
+    await this.redis.client
+      .set(`session:active:${jti}`, '1', 'EX', policy.idleTtlSeconds)
+      .catch(() => undefined);
+
     const accessToken = await this.jwtService.signAsync(payload, {
       secret: process.env.JWT_ACCESS_SECRET || 'dev-access-secret',
-      expiresIn: process.env.JWT_ACCESS_TTL || '15m',
+      expiresIn: policy.accessTtl,
     });
     const refreshToken = await this.jwtService.signAsync(
       { ...payload, type: 'refresh' },
       {
         secret: process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret',
-        expiresIn: process.env.JWT_REFRESH_TTL || '7d',
+        expiresIn: `${Math.floor(remainingMs / 1000)}s`,
       },
     );
 
@@ -441,18 +564,28 @@ export class AuthService {
         data: {
           userId: sub,
           tokenHash,
+          familyId,
+          familyCreatedAt,
           ipAddress: meta?.ipAddress,
           userAgent: meta?.userAgent?.slice(0, 255),
-          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          expiresAt: new Date(Date.now() + remainingMs),
         },
       })
       .catch(() => undefined);
 
     const user = await this.prisma.user.findUnique({
       where: { id: sub },
-      select: { id: true, email: true, fullName: true, role: true, verificationStatus: true, organizationId: true },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        verificationStatus: true,
+        organizationId: true,
+        mfaEnabled: true,
+      },
     });
 
-    return { accessToken, refreshToken, user };
+    return { accessToken, refreshToken, user, maxAgeMs: remainingMs };
   }
 }

@@ -19,6 +19,7 @@ const client_1 = require("@prisma/client");
 const class_validator_1 = require("class-validator");
 const pagination_dto_1 = require("../../common/dto/pagination.dto");
 const auth_guard_1 = require("../../common/guards/auth.guard");
+const identity_provisioning_service_1 = require("../auth/identity-provisioning.service");
 const courses_service_1 = require("./courses.service");
 class CreateCourseDto {
     title;
@@ -491,10 +492,39 @@ exports.CoursesController = CoursesController = __decorate([
     (0, common_1.Controller)('courses'),
     __metadata("design:paramtypes", [courses_service_1.CoursesService])
 ], CoursesController);
+class OnboardStudentDto {
+    firstName;
+    lastName;
+    email;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], OnboardStudentDto.prototype, "firstName", void 0);
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], OnboardStudentDto.prototype, "lastName", void 0);
+__decorate([
+    (0, class_validator_1.IsEmail)(),
+    __metadata("design:type", String)
+], OnboardStudentDto.prototype, "email", void 0);
 let PublicCoursesController = class PublicCoursesController {
     coursesService;
-    constructor(coursesService) {
+    identityProvisioning;
+    constructor(coursesService, identityProvisioning) {
         this.coursesService = coursesService;
+        this.identityProvisioning = identityProvisioning;
+    }
+    async onboardStudent(courseId, dto, org) {
+        const orgId = await this.coursesService.resolvePublicOrganizationId(org);
+        return this.identityProvisioning.provisionStudentForCourse({
+            organizationId: orgId,
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            personalEmail: dto.email,
+            courseId,
+        });
     }
     async listPublic(query, org) {
         const orgId = await this.coursesService.resolvePublicOrganizationId(org);
@@ -510,6 +540,15 @@ let PublicCoursesController = class PublicCoursesController {
     }
 };
 exports.PublicCoursesController = PublicCoursesController;
+__decorate([
+    (0, common_1.Post)(':courseId/onboard'),
+    __param(0, (0, common_1.Param)('courseId')),
+    __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Query)('org')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, OnboardStudentDto, String]),
+    __metadata("design:returntype", Promise)
+], PublicCoursesController.prototype, "onboardStudent", null);
 __decorate([
     (0, common_1.Get)(),
     __param(0, (0, common_1.Query)()),
@@ -537,6 +576,7 @@ __decorate([
 exports.PublicCoursesController = PublicCoursesController = __decorate([
     (0, swagger_1.ApiTags)('Public Course Catalog'),
     (0, common_1.Controller)('public/courses'),
-    __metadata("design:paramtypes", [courses_service_1.CoursesService])
+    __metadata("design:paramtypes", [courses_service_1.CoursesService,
+        identity_provisioning_service_1.IdentityProvisioningService])
 ], PublicCoursesController);
 //# sourceMappingURL=courses.controller.js.map
