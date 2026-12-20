@@ -85,7 +85,7 @@ let CoursesService = class CoursesService {
         const course = await this.prisma.course.findFirst({ where: { id: courseId, organizationId } });
         if (!course)
             throw new common_1.NotFoundException('Course not found');
-        return this.prisma.module.create({
+        const created = await this.prisma.module.create({
             data: {
                 courseId,
                 title: dto.title,
@@ -93,6 +93,9 @@ let CoursesService = class CoursesService {
                 unlockAfter: dto.unlockAfter ?? 0,
             },
         });
+        await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+        await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+        return created;
     }
     async addLesson(organizationId, moduleId, dto) {
         const mod = await this.prisma.module.findFirst({
@@ -100,7 +103,7 @@ let CoursesService = class CoursesService {
         });
         if (!mod)
             throw new common_1.NotFoundException('Module not found');
-        return this.prisma.lesson.create({
+        const created = await this.prisma.lesson.create({
             data: {
                 moduleId,
                 title: dto.title,
@@ -109,6 +112,9 @@ let CoursesService = class CoursesService {
                 isPreview: dto.isPreview ?? false,
             },
         });
+        await this.redis.invalidatePrefix(`cache:courses:pub:${organizationId}`);
+        await this.redis.invalidatePrefix(`cache:dashboard:${organizationId}`);
+        return created;
     }
     async registerMediaAsset(organizationId, lessonId, s3RawKey) {
         if (!s3RawKey.startsWith(`raw-media/${organizationId}/`)) {
