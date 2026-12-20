@@ -78,9 +78,67 @@ class RefreshDto {
     refreshToken;
 }
 __decorate([
+    (0, class_validator_1.IsOptional)(),
     (0, class_validator_1.IsString)(),
     __metadata("design:type", String)
 ], RefreshDto.prototype, "refreshToken", void 0);
+class ForgotPasswordDto {
+    email;
+    organizationSlug;
+}
+__decorate([
+    (0, class_validator_1.IsEmail)(),
+    __metadata("design:type", String)
+], ForgotPasswordDto.prototype, "email", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], ForgotPasswordDto.prototype, "organizationSlug", void 0);
+class ResetPasswordDto {
+    token;
+    newPassword;
+}
+__decorate([
+    (0, class_validator_1.IsString)(),
+    __metadata("design:type", String)
+], ResetPasswordDto.prototype, "token", void 0);
+__decorate([
+    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MinLength)(8),
+    __metadata("design:type", String)
+], ResetPasswordDto.prototype, "newPassword", void 0);
+const REFRESH_COOKIE = 'merp_refresh';
+function parseCookieValue(header, name) {
+    const raw = Array.isArray(header) ? header.join('; ') : header;
+    if (!raw)
+        return undefined;
+    for (const part of raw.split(';')) {
+        const [k, ...rest] = part.trim().split('=');
+        if (k === name)
+            return decodeURIComponent(rest.join('='));
+    }
+    return undefined;
+}
+function setRefreshCookie(res, token) {
+    const isProd = process.env.NODE_ENV === 'production';
+    res.cookie(REFRESH_COOKIE, token, {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: isProd ? 'strict' : 'lax',
+        path: '/api/v1/auth',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+}
+function clearRefreshCookie(res) {
+    const isProd = process.env.NODE_ENV === 'production';
+    res.clearCookie(REFRESH_COOKIE, {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: isProd ? 'strict' : 'lax',
+        path: '/api/v1/auth',
+    });
+}
 class UpdateProfileDto {
     fullName;
 }
@@ -107,22 +165,38 @@ let AuthController = class AuthController {
     constructor(authService) {
         this.authService = authService;
     }
-    register(dto) {
-        return this.authService.register(dto);
+    async register(dto, res) {
+        const session = await this.authService.register(dto);
+        setRefreshCookie(res, session.refreshToken);
+        return session;
     }
-    login(dto, req) {
+    async login(dto, req, res) {
         const ua = req.headers?.['user-agent'];
-        return this.authService.login(dto.email, dto.password, dto.organizationSlug, {
+        const session = await this.authService.login(dto.email, dto.password, dto.organizationSlug, {
             ipAddress: req.ip,
             userAgent: Array.isArray(ua) ? ua[0] : ua,
         });
+        setRefreshCookie(res, session.refreshToken);
+        return session;
     }
-    refresh(dto, req) {
+    async refresh(dto, req, res) {
+        const cookieToken = parseCookieValue(req.headers?.cookie, REFRESH_COOKIE);
+        const token = cookieToken || dto.refreshToken;
+        if (!token)
+            throw new common_1.UnauthorizedException('Missing refresh token');
         const ua = req.headers?.['user-agent'];
-        return this.authService.refresh(dto.refreshToken, {
+        const session = await this.authService.refresh(token, {
             ipAddress: req.ip,
             userAgent: Array.isArray(ua) ? ua[0] : ua,
         });
+        setRefreshCookie(res, session.refreshToken);
+        return session;
+    }
+    forgotPassword(dto) {
+        return this.authService.requestPasswordReset(dto.email, dto.organizationSlug);
+    }
+    resetPassword(dto) {
+        return this.authService.confirmPasswordReset(dto.token, dto.newPassword);
     }
     me(req) {
         return this.authService.getProfile(req.user.sub);
@@ -142,8 +216,10 @@ let AuthController = class AuthController {
     revokeAllSessions(req) {
         return this.authService.revokeAllSessions(req.user.sub);
     }
-    logout(req, body) {
-        return this.authService.logout(req.user.jti, body?.refreshToken);
+    async logout(req, body, res) {
+        const cookieToken = parseCookieValue(req.headers?.cookie, REFRESH_COOKIE);
+        clearRefreshCookie(res);
+        return this.authService.logout(req.user.jti, cookieToken || body?.refreshToken);
     }
 };
 exports.AuthController = AuthController;
@@ -151,28 +227,47 @@ __decorate([
     (0, rate_limit_guard_1.RateLimit)(10, 60),
     (0, common_1.Post)('register'),
     __param(0, (0, common_1.Body)()),
+    __param(1, (0, common_1.Res)({ passthrough: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [RegisterDto]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:paramtypes", [RegisterDto, Object]),
+    __metadata("design:returntype", Promise)
 ], AuthController.prototype, "register", null);
 __decorate([
     (0, rate_limit_guard_1.RateLimit)(10, 60),
     (0, common_1.Post)('login'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Res)({ passthrough: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [LoginDto, Object]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:paramtypes", [LoginDto, Object, Object]),
+    __metadata("design:returntype", Promise)
 ], AuthController.prototype, "login", null);
 __decorate([
     (0, rate_limit_guard_1.RateLimit)(20, 60),
     (0, common_1.Post)('refresh'),
     __param(0, (0, common_1.Body)()),
     __param(1, (0, common_1.Req)()),
+    __param(2, (0, common_1.Res)({ passthrough: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [RefreshDto, Object]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:paramtypes", [RefreshDto, Object, Object]),
+    __metadata("design:returntype", Promise)
 ], AuthController.prototype, "refresh", null);
+__decorate([
+    (0, rate_limit_guard_1.RateLimit)(5, 60),
+    (0, common_1.Post)('forgot-password'),
+    __param(0, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [ForgotPasswordDto]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "forgotPassword", null);
+__decorate([
+    (0, rate_limit_guard_1.RateLimit)(5, 60),
+    (0, common_1.Post)('reset-password'),
+    __param(0, (0, common_1.Body)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [ResetPasswordDto]),
+    __metadata("design:returntype", void 0)
+], AuthController.prototype, "resetPassword", null);
 __decorate([
     (0, swagger_1.ApiBearerAuth)(),
     (0, common_1.UseGuards)(auth_guard_1.JwtAuthGuard),
@@ -236,9 +331,10 @@ __decorate([
     (0, common_1.Post)('logout'),
     __param(0, (0, common_1.Req)()),
     __param(1, (0, common_1.Body)()),
+    __param(2, (0, common_1.Res)({ passthrough: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Object]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:paramtypes", [Object, Object, Object]),
+    __metadata("design:returntype", Promise)
 ], AuthController.prototype, "logout", null);
 exports.AuthController = AuthController = __decorate([
     (0, swagger_1.ApiTags)('Auth'),

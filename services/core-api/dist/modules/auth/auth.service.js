@@ -295,6 +295,77 @@ let AuthService = class AuthService {
         });
         return { revokedCount: res.count };
     }
+    async requestPasswordReset(email, organizationSlug) {
+        const normalizedEmail = email.trim().toLowerCase();
+        const generic = {
+            message: 'If an account matches that email, password reset instructions have been sent.',
+        };
+        const user = organizationSlug?.trim()
+            ? await this.prisma.user.findFirst({
+                where: {
+                    email: normalizedEmail,
+                    isActive: true,
+                    organization: { slug: organizationSlug.trim() },
+                },
+                select: { id: true, email: true, organizationId: true },
+            })
+            : await this.prisma.user.findFirst({
+                where: { email: normalizedEmail, isActive: true },
+                select: { id: true, email: true, organizationId: true },
+            });
+        if (!user)
+            return generic;
+        const rawToken = (0, crypto_1.randomBytes)(32).toString('hex');
+        const tokenHash = (0, crypto_1.createHash)('sha256').update(rawToken).digest('hex');
+        await this.prisma.passwordResetToken.create({
+            data: {
+                userId: user.id,
+                tokenHash,
+                expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+            },
+        });
+        await this.prisma.outboxEvent
+            .create({
+            data: {
+                aggregateType: 'User',
+                aggregateId: user.id,
+                eventType: 'auth.password_reset_requested',
+                payload: {
+                    userId: user.id,
+                    organizationId: user.organizationId,
+                    email: user.email,
+                    resetTokenHash: tokenHash,
+                    resetPath: `/reset-password?token=${rawToken}`,
+                },
+                status: client_1.OutboxStatus.PENDING,
+            },
+        })
+            .catch(() => undefined);
+        return generic;
+    }
+    async confirmPasswordReset(token, newPassword) {
+        if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(newPassword)) {
+            throw new common_1.BadRequestException('Password must be at least 8 characters and include uppercase, lowercase, number, and special character.');
+        }
+        const tokenHash = (0, crypto_1.createHash)('sha256').update(token.trim()).digest('hex');
+        const record = await this.prisma.passwordResetToken.findUnique({ where: { tokenHash } });
+        if (!record || record.usedAt || record.expiresAt < new Date()) {
+            throw new common_1.BadRequestException('Invalid or expired password reset token');
+        }
+        const passwordHash = await bcrypt.hash(newPassword, 12);
+        await this.prisma.$transaction([
+            this.prisma.passwordResetToken.update({
+                where: { id: record.id },
+                data: { usedAt: new Date() },
+            }),
+            this.prisma.user.update({
+                where: { id: record.userId },
+                data: { passwordHash },
+            }),
+        ]);
+        await this.revokeAllSessions(record.userId);
+        return { reset: true };
+    }
     async issueTokens(sub, email, organizationId, role, verificationStatus, meta) {
         const jti = (0, crypto_1.randomUUID)();
         const payload = { sub, email, organizationId, role, verificationStatus, idleCheck: true, jti };
@@ -320,7 +391,11 @@ let AuthService = class AuthService {
             },
         })
             .catch(() => undefined);
-        return { accessToken, refreshToken };
+        const user = await this.prisma.user.findUnique({
+            where: { id: sub },
+            select: { id: true, email: true, fullName: true, role: true, verificationStatus: true, organizationId: true },
+        });
+        return { accessToken, refreshToken, user };
     }
 };
 exports.AuthService = AuthService;

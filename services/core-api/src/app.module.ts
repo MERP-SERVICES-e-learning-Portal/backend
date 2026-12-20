@@ -50,7 +50,8 @@ import { PresenceService } from './modules/platform-ops/presence.service';
 import { WebhooksService } from './modules/platform-ops/webhooks.service';
 import { StorageVaultController } from './modules/storage-vault/storage-vault.controller';
 import { StorageVaultService } from './modules/storage-vault/storage-vault.service';
-import { StudentController } from './modules/student/student.controller';
+import { PublicPortfolioController, StudentController } from './modules/student/student.controller';
+import { StudentLmsService } from './modules/student/student-lms.service';
 import { VerificationController } from './modules/verification/verification.controller';
 import { VerificationService } from './modules/verification/verification.service';
 
@@ -63,6 +64,7 @@ import { VerificationService } from './modules/verification/verification.service
     PublicCoursesController,
     PublicSiteController,
     AdminWebStudioController,
+    StudentLmsService,
     EnrollmentsController,
     AssessmentsController,
     CertificatesController,
@@ -74,6 +76,7 @@ import { VerificationService } from './modules/verification/verification.service
     AdminController,
     SuperAdminController,
     StudentController,
+    PublicPortfolioController,
     PlatformOpsController,
     StorageVaultController,
     MarketingController,

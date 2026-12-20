@@ -17,6 +17,14 @@ export declare class AuthService {
     }): Promise<{
         accessToken: string;
         refreshToken: string;
+        user: {
+            id: string;
+            organizationId: string;
+            role: import(".prisma/client").$Enums.Role;
+            email: string;
+            fullName: string;
+            verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+        } | null;
     }>;
     login(email: string, password: string, organizationSlug?: string, meta?: {
         ipAddress?: string;
@@ -24,6 +32,14 @@ export declare class AuthService {
     }): Promise<{
         accessToken: string;
         refreshToken: string;
+        user: {
+            id: string;
+            organizationId: string;
+            role: import(".prisma/client").$Enums.Role;
+            email: string;
+            fullName: string;
+            verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+        } | null;
     }>;
     refresh(refreshToken: string, meta?: {
         ipAddress?: string;
@@ -31,14 +47,22 @@ export declare class AuthService {
     }): Promise<{
         accessToken: string;
         refreshToken: string;
+        user: {
+            id: string;
+            organizationId: string;
+            role: import(".prisma/client").$Enums.Role;
+            email: string;
+            fullName: string;
+            verificationStatus: import(".prisma/client").$Enums.VerificationStatus;
+        } | null;
     }>;
     getProfile(userId: string): Promise<{
+        id: string;
+        createdAt: Date;
         organization: {
             name: string;
             slug: string;
         };
-        id: string;
-        createdAt: Date;
         organizationId: string;
         role: import(".prisma/client").$Enums.Role;
         email: string;
@@ -71,6 +95,12 @@ export declare class AuthService {
     }>;
     revokeAllSessions(userId: string): Promise<{
         revokedCount: number;
+    }>;
+    requestPasswordReset(email: string, organizationSlug?: string): Promise<{
+        message: string;
+    }>;
+    confirmPasswordReset(token: string, newPassword: string): Promise<{
+        reset: boolean;
     }>;
     private issueTokens;
 }

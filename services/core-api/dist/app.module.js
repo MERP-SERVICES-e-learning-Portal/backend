@@ -60,6 +60,7 @@ const webhooks_service_1 = require("./modules/platform-ops/webhooks.service");
 const storage_vault_controller_1 = require("./modules/storage-vault/storage-vault.controller");
 const storage_vault_service_1 = require("./modules/storage-vault/storage-vault.service");
 const student_controller_1 = require("./modules/student/student.controller");
+const student_lms_service_1 = require("./modules/student/student-lms.service");
 const verification_controller_1 = require("./modules/verification/verification.controller");
 const verification_service_1 = require("./modules/verification/verification.service");
 let AppModule = class AppModule {
@@ -75,6 +76,7 @@ exports.AppModule = AppModule = __decorate([
             courses_controller_1.PublicCoursesController,
             public_site_controller_1.PublicSiteController,
             admin_web_studio_controller_1.AdminWebStudioController,
+            student_lms_service_1.StudentLmsService,
             enrollments_controller_1.EnrollmentsController,
             assessments_controller_1.AssessmentsController,
             certificates_controller_1.CertificatesController,
@@ -86,6 +88,7 @@ exports.AppModule = AppModule = __decorate([
             admin_controller_1.AdminController,
             super_admin_controller_1.SuperAdminController,
             student_controller_1.StudentController,
+            student_controller_1.PublicPortfolioController,
             platform_ops_controller_1.PlatformOpsController,
             storage_vault_controller_1.StorageVaultController,
             marketing_controller_1.MarketingController,

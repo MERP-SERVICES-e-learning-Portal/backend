@@ -228,7 +228,11 @@ model User {
   acceptedSeatInvites TeamSeatInvite[]  @relation("TeamSeatAcceptedBy")
   referralCode       ReferralCode?
   emailLogs          EmailDeliveryLog[]
-  sessions           UserSession[]
+  sessions            UserSession[]
+  passwordResetTokens PasswordResetToken[]
+  lessonNotes         LessonNote[]
+  skillMasteries      UserSkillMastery[]
+  portfolioItems      PortfolioItem[]
 
   @@unique([organizationId, email])
   @@index([email])
@@ -980,4 +984,112 @@ model SiteFeedback {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, status, createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model LessonNote {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  lessonId     String   @db.Uuid
+  timestampSec Int      @default(0)
+  content      String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lessonId, createdAt])
+}
+
+enum CommunicationChannelType {
+  QA
+  COHORT
+  DIRECT
+}
+
+model CommunicationMessage {
+  id             String                   @id @default(uuid()) @db.Uuid
+  organizationId String                   @db.Uuid
+  channelType    CommunicationChannelType
+  channelId      String
+  senderId       String                   @db.Uuid
+  senderName     String
+  senderRole     String
+  body           String
+  createdAt      DateTime                 @default(now())
+
+  @@index([organizationId, channelType, channelId, createdAt])
+}
+
+model AssignmentIntegrityLog {
+  id               String   @id @default(uuid()) @db.Uuid
+  organizationId   String   @db.Uuid
+  userId           String   @db.Uuid
+  assignmentId     String
+  submissionId     String?  @db.Uuid
+  pasteEventsCount Int      @default(0)
+  totalPastedChars Int      @default(0)
+  keystrokeCount   Int      @default(0)
+  activeSeconds    Int      @default(0)
+  snapshotCount    Int      @default(0)
+  flagged          Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  @@index([organizationId, flagged, createdAt])
+  @@index([userId, assignmentId])
+}
+
+enum SkillMasteryLevel {
+  NOVICE
+  COMPETENT
+  PROFICIENT
+  VERIFIED
+}
+
+model UserSkillMastery {
+  id            String            @id @default(uuid()) @db.Uuid
+  userId        String            @db.Uuid
+  skillSlug     String
+  skillLabel    String
+  level         SkillMasteryLevel @default(NOVICE)
+  evidenceCount Int               @default(0)
+  verifiedAt    DateTime?
+  updatedAt     DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, skillSlug])
+  @@index([userId, level])
+}
+
+model PortfolioItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  courseId     String?  @db.Uuid
+  submissionId String?  @db.Uuid
+  slug         String   @unique
+  title        String
+  summary      String
+  artifactUrl  String?
+  rubricScore  Int?
+  mentorNote   String?
+  isPublic     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isPublic, createdAt])
 }
