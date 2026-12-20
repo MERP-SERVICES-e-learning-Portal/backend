@@ -258,49 +258,40 @@ export class CommerceController {
     return this.commerceService.confirmOrderPayment(dto.orderId, dto.providerRef);
   }
 
-  /** Paystack webhook verified via HMAC-SHA512 x-paystack-signature header. */
+  /** Paystack webhook verified via HMAC-SHA512 x-paystack-signature header, then re-verified against Paystack API. */
   @Post('webhook/paystack')
   async paystackWebhook(
     @Headers('x-paystack-signature') signature: string | undefined,
     @Req() req: { rawBody?: Buffer; body: unknown },
   ) {
-    const raw = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
-    if (!this.paystack.verifyWebhookSignature(raw, signature)) {
+    if (!req.rawBody || !this.paystack.verifyWebhookSignature(req.rawBody, signature)) {
       throw new UnauthorizedException('Invalid Paystack webhook signature');
     }
     const payload = req.body as {
       event?: string;
-      data?: { reference?: string; metadata?: { orderId?: string } };
+      data?: { reference?: string };
     };
-    if (payload.event === 'charge.success' && payload.data?.metadata?.orderId && payload.data?.reference) {
-      await this.commerceService.confirmOrderPayment(
-        payload.data.metadata.orderId,
-        payload.data.reference,
-      );
+    if (payload.event === 'charge.success' && payload.data?.reference) {
+      await this.commerceService.settlePaystackReference(payload.data.reference);
     }
     return { received: true };
   }
 
-  /** Stripe webhook verified via stripe-signature header. */
+  /** Stripe webhook verified via stripe-signature header, then re-verified against Stripe API. */
   @Post('webhook/stripe')
   async stripeWebhook(
     @Headers('stripe-signature') signature: string | undefined,
     @Req() req: { rawBody?: Buffer; body: unknown },
   ) {
-    const raw = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
-    if (!this.stripe.verifyWebhookSignature(raw, signature)) {
+    if (!req.rawBody || !this.stripe.verifyWebhookSignature(req.rawBody, signature)) {
       throw new UnauthorizedException('Invalid Stripe webhook signature');
     }
     const payload = req.body as {
       type?: string;
-      data?: { object?: { id?: string; client_reference_id?: string; metadata?: { orderId?: string } } };
+      data?: { object?: { id?: string } };
     };
-    if (payload.type === 'checkout.session.completed' && payload.data?.object) {
-      const obj = payload.data.object;
-      const orderId = obj.metadata?.orderId || obj.client_reference_id;
-      if (orderId && obj.id) {
-        await this.commerceService.confirmOrderPayment(orderId, obj.id);
-      }
+    if (payload.type === 'checkout.session.completed' && payload.data?.object?.id) {
+      await this.commerceService.settleStripeSession(payload.data.object.id);
     }
     return { received: true };
   }

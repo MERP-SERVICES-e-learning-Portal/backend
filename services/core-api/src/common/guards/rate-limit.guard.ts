@@ -32,7 +32,7 @@ export class RateLimitGuard implements CanActivate {
     ]) ?? { limit: 120, windowSeconds: 60 };
 
     const req = context.switchToHttp().getRequest();
-    const actor = req.user?.sub || req.ip || req.headers['x-forwarded-for'] || 'unknown';
+    const actor = req.user?.sub || req.ip || 'unknown';
     const key = `${req.method}:${req.route?.path || req.url}:${actor}`;
 
     const allowed = await this.redis.checkRateLimit(key, options.limit, options.windowSeconds);

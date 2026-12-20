@@ -319,25 +319,44 @@ export class CommercialPlansService {
   }
 
   async acceptTeamInvite(userId: string, token: string) {
-    const invite = await this.prisma.teamSeatInvite.findUnique({
-      where: { token },
-      include: { license: true },
-    });
+    const [invite, user] = await Promise.all([
+      this.prisma.teamSeatInvite.findUnique({
+        where: { token },
+        include: { license: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, organizationId: true },
+      }),
+    ]);
     if (!invite || invite.status !== TeamInviteStatus.PENDING) {
       throw new NotFoundException('Team seat invite not found or already used');
+    }
+    if (!user) {
+      throw new NotFoundException('User account not found');
+    }
+    if (user.organizationId !== invite.license.organizationId) {
+      throw new ForbiddenException('This invite belongs to a different organization');
+    }
+    if (user.email.trim().toLowerCase() !== invite.email.trim().toLowerCase()) {
+      throw new ForbiddenException('This seat invite was issued to a different email address');
     }
     if (invite.license.status !== OrderStatus.PAID) {
       throw new ForbiddenException('Team license is not active');
     }
 
-    return this.prisma.teamSeatInvite.update({
-      where: { id: invite.id },
+    const claimed = await this.prisma.teamSeatInvite.updateMany({
+      where: { id: invite.id, status: TeamInviteStatus.PENDING },
       data: {
         status: TeamInviteStatus.ACCEPTED,
         acceptedByUserId: userId,
         acceptedAt: new Date(),
       },
     });
+    if (claimed.count === 0) {
+      throw new ConflictException('Team seat invite has already been accepted');
+    }
+    return this.prisma.teamSeatInvite.findUniqueOrThrow({ where: { id: invite.id } });
   }
 
   async getOrCreateReferralCode(organizationId: string, userId: string) {

@@ -434,6 +434,36 @@ let CoursesService = class CoursesService {
         });
         if (!course)
             throw new common_1.NotFoundException('Published course not found');
+        const [enrolled, activeSub, activeSeat] = await Promise.all([
+            this.prisma.enrollment.findUnique({
+                where: { userId_courseId: { userId, courseId } },
+                select: { id: true },
+            }),
+            this.prisma.userSubscription.findFirst({
+                where: {
+                    organizationId,
+                    userId,
+                    status: 'ACTIVE',
+                    currentPeriodEnd: { gt: new Date() },
+                },
+                select: { id: true },
+            }),
+            this.prisma.teamSeatInvite.findFirst({
+                where: {
+                    acceptedByUserId: userId,
+                    status: 'ACCEPTED',
+                    license: {
+                        organizationId,
+                        status: 'PAID',
+                        OR: [{ courseId: null }, { courseId }],
+                    },
+                },
+                select: { id: true },
+            }),
+        ]);
+        if (!enrolled && !activeSub && !activeSeat) {
+            throw new common_1.ForbiddenException('Active enrollment, All-Access Pass, or Team Seat required to use the AI Tutor');
+        }
         const aiUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
         const aiSecret = process.env.AI_INTERNAL_SECRET || 'dev-internal-ai-secret';
         try {
@@ -445,8 +475,8 @@ let CoursesService = class CoursesService {
                 },
                 body: JSON.stringify({
                     course_id: courseId,
-                    user_id: userId,
                     question,
+                    top_k: 5,
                 }),
             });
             if (!res.ok) {

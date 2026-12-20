@@ -6,7 +6,7 @@
   "scripts": {
     "build": "nest build",
     "typecheck": "tsc --noEmit",
-    "test": "npx tsc --incremental false --outDir dist && node --test dist/modules/platform-ops/platform-ops.spec.js dist/modules/marketing/marketing-forms.spec.js dist/modules/commerce/providers/payment-providers.spec.js",
+    "test": "npx tsc --incremental false --outDir dist && node --test dist/modules/platform-ops/platform-ops.spec.js dist/modules/marketing/marketing-forms.spec.js dist/modules/commerce/providers/payment-providers.spec.js dist/modules/commerce/commerce-security.spec.js",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "start:worker": "node dist/worker.js",

@@ -1,11 +1,19 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { CourseStatus, EnrollmentStatus, OrderStatus, OutboxStatus } from '@prisma/client';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  CourseStatus,
+  EnrollmentStatus,
+  OrderStatus,
+  OutboxStatus,
+  SubscriptionStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PaystackProvider } from './providers/paystack.provider';
 import { StripeProvider } from './providers/stripe.provider';
 
 @Injectable()
 export class CommerceService {
+  private readonly logger = new Logger(CommerceService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly paystack: PaystackProvider,
@@ -194,37 +202,153 @@ export class CommerceService {
     if (!order.providerRef) return order;
 
     if (order.providerRef.startsWith('cs_')) {
-      const session = await this.stripe.retrieveSession(order.providerRef);
-      if (session.paid && session.amountCents >= order.amountCents) {
-        return this.confirmOrderPayment(order.id, session.sessionId);
-      }
-      return order;
+      await this.settleStripeSession(order.providerRef);
+      return this.prisma.order.findUniqueOrThrow({ where: { id: order.id } });
     }
 
-    const tx = await this.paystack.verifyTransaction(order.providerRef);
-    if (tx.paid && tx.amountKobo >= order.amountCents) {
-      return this.confirmOrderPayment(order.id, tx.reference);
-    }
-    return order;
+    await this.settlePaystackReference(order.providerRef);
+    return this.prisma.order.findUniqueOrThrow({ where: { id: order.id } });
   }
 
-  /** Idempotent payment webhook confirmation -> marks PAID, auto-enrolls, and emits order.paid. */
+  /**
+   * Settles a Paystack payment. The webhook body is never trusted for amount or ownership:
+   * the reference is re-verified against Paystack's API and matched to a record we created.
+   */
+  async settlePaystackReference(reference: string) {
+    const tx = await this.paystack.verifyTransaction(reference);
+    if (!tx.paid) return { settled: false, reason: 'not_paid' as const };
+    return this.settleVerifiedPayment(tx.reference, tx.amountKobo, tx.currency);
+  }
+
+  /** Settles a Stripe Checkout Session after re-fetching it from Stripe's API. */
+  async settleStripeSession(sessionId: string) {
+    const session = await this.stripe.retrieveSession(sessionId);
+    if (!session.paid) return { settled: false, reason: 'not_paid' as const };
+    return this.settleVerifiedPayment(session.sessionId, session.amountCents, session.currency);
+  }
+
+  /**
+   * Matches a provider-verified payment to exactly one internal record by providerRef
+   * (which we set when creating the checkout), then enforces amount and currency equality.
+   */
+  private async settleVerifiedPayment(providerRef: string, paidAmount: number, paidCurrency: string) {
+    const currency = paidCurrency.toUpperCase();
+
+    const order = await this.prisma.order.findUnique({ where: { providerRef } });
+    if (order) {
+      if (paidAmount < order.amountCents || currency !== order.currency.toUpperCase()) {
+        this.logger.error(
+          `Payment mismatch for order ${order.id}: paid ${paidAmount} ${currency}, expected ${order.amountCents} ${order.currency}`,
+        );
+        return { settled: false, reason: 'amount_mismatch' as const };
+      }
+      await this.confirmOrderPayment(order.id, providerRef);
+      return { settled: true, kind: 'order' as const, id: order.id };
+    }
+
+    const sub = await this.prisma.userSubscription.findUnique({ where: { providerSubId: providerRef } });
+    if (sub) {
+      if (paidAmount < sub.amountCents || currency !== sub.currency.toUpperCase()) {
+        this.logger.error(`Payment mismatch for subscription ${sub.id}`);
+        return { settled: false, reason: 'amount_mismatch' as const };
+      }
+      await this.activateSubscription(sub.id);
+      return { settled: true, kind: 'subscription' as const, id: sub.id };
+    }
+
+    const license = await this.prisma.teamLicense.findUnique({ where: { providerRef } });
+    if (license) {
+      if (paidAmount < license.amountCents || currency !== license.currency.toUpperCase()) {
+        this.logger.error(`Payment mismatch for team license ${license.id}`);
+        return { settled: false, reason: 'amount_mismatch' as const };
+      }
+      await this.activateTeamLicense(license.id);
+      return { settled: true, kind: 'team_license' as const, id: license.id };
+    }
+
+    this.logger.warn(`Verified payment ${providerRef} has no matching internal record`);
+    return { settled: false, reason: 'unknown_reference' as const };
+  }
+
+  /** Idempotently activates a paid subscription and restarts its billing period from payment time. */
+  async activateSubscription(subscriptionId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const sub = await tx.userSubscription.findUnique({ where: { id: subscriptionId } });
+      if (!sub || sub.status === SubscriptionStatus.ACTIVE) return sub;
+      const durationMs = sub.currentPeriodEnd.getTime() - sub.currentPeriodStart.getTime();
+      const now = new Date();
+      const claimed = await tx.userSubscription.updateMany({
+        where: { id: subscriptionId, status: { not: SubscriptionStatus.ACTIVE } },
+        data: {
+          status: SubscriptionStatus.ACTIVE,
+          currentPeriodStart: now,
+          currentPeriodEnd: new Date(now.getTime() + durationMs),
+        },
+      });
+      if (claimed.count === 0) return sub;
+      await tx.outboxEvent.create({
+        data: {
+          aggregateType: 'UserSubscription',
+          aggregateId: sub.id,
+          eventType: 'subscription.activated',
+          payload: { subscriptionId: sub.id, userId: sub.userId, organizationId: sub.organizationId, planType: sub.planType },
+          status: OutboxStatus.PENDING,
+        },
+      });
+      return tx.userSubscription.findUnique({ where: { id: subscriptionId } });
+    });
+  }
+
+  /** Idempotently marks a team license as PAID so seats can be allocated. */
+  async activateTeamLicense(licenseId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.teamLicense.updateMany({
+        where: { id: licenseId, status: { not: OrderStatus.PAID } },
+        data: { status: OrderStatus.PAID, paidAt: new Date() },
+      });
+      const license = await tx.teamLicense.findUnique({ where: { id: licenseId } });
+      if (claimed.count > 0 && license) {
+        await tx.outboxEvent.create({
+          data: {
+            aggregateType: 'TeamLicense',
+            aggregateId: license.id,
+            eventType: 'team_license.paid',
+            payload: { licenseId: license.id, buyerUserId: license.buyerUserId, organizationId: license.organizationId },
+            status: OutboxStatus.PENDING,
+          },
+        });
+      }
+      return license;
+    });
+  }
+
+  /**
+   * Idempotent, race-safe order confirmation. The PENDING/FAILED -> PAID transition is a
+   * conditional update, so concurrent webhook + redirect verification cannot double-count
+   * coupon redemptions or emit duplicate order.paid events.
+   */
   async confirmOrderPayment(orderId: string, providerRef: string) {
     const existing = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!existing) throw new NotFoundException('Order not found');
     if (existing.status === OrderStatus.PAID) return existing;
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.order.update({
-        where: { id: orderId },
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, status: { in: [OrderStatus.PENDING, OrderStatus.FAILED] } },
         data: { status: OrderStatus.PAID, providerRef, paidAt: new Date() },
       });
+      const updated = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+      if (claimed.count === 0) return updated;
 
       if (updated.couponId) {
-        await tx.coupon.update({
-          where: { id: updated.couponId },
-          data: { usedCount: { increment: 1 } },
-        });
+        // Payment already captured: honour it, but never push usage past maxUses.
+        const coupon = await tx.coupon.findUnique({ where: { id: updated.couponId } });
+        if (coupon) {
+          await tx.coupon.updateMany({
+            where: { id: coupon.id, usedCount: { lt: coupon.maxUses } },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
       }
 
       await tx.enrollment.upsert({

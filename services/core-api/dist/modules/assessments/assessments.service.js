@@ -169,10 +169,14 @@ let AssessmentsService = class AssessmentsService {
         }
         const assessment = await this.prisma.assessment.findUnique({
             where: { id: assessmentId },
-            include: { questions: true },
+            include: {
+                questions: true,
+                lesson: { select: { module: { select: { courseId: true } } } },
+            },
         });
-        if (!assessment)
-            throw new common_1.NotFoundException('Assessment not found');
+        if (!assessment || assessment.lesson.module.courseId !== enrollment.courseId) {
+            throw new common_1.NotFoundException('Assessment not found for this enrollment');
+        }
         if (assessment.type === client_1.AssessmentType.QUIZ) {
             let score = 0;
             let maxScore = 0;

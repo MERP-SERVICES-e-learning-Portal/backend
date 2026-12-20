@@ -25,7 +25,7 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
 
     const exceptionResponse =
       exception instanceof HttpException ? exception.getResponse() : null;
-    const message =
+    const rawMessage =
       typeof exceptionResponse === 'object' && exceptionResponse !== null && 'message' in exceptionResponse
         ? (exceptionResponse as { message: unknown }).message
         : exception instanceof Error
@@ -33,8 +33,14 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
           : 'Internal server error';
 
     if (status >= 500) {
-      this.logger.error(`[${requestId}] ${req.method} ${req.url} -> ${status}: ${String(message)}`);
+      this.logger.error(`[${requestId}] ${req.method} ${req.url} -> ${status}: ${String(rawMessage)}`);
     }
+
+    const isProd = process.env.NODE_ENV === 'production';
+    const message =
+      status >= 500 && isProd && !(exception instanceof HttpException)
+        ? 'Internal server error'
+        : rawMessage;
 
     res.setHeader('x-request-id', requestId);
     res.status(status).json({

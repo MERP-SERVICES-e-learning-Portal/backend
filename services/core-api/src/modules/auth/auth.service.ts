@@ -40,18 +40,26 @@ export class AuthService {
       throw new ForbiddenException('SUPER_ADMIN accounts cannot be self-registered.');
     }
 
-    const slug = input.organizationSlug?.trim() || process.env.DEFAULT_ORG_SLUG || 'merp-services';
-    const org = await this.prisma.organization.upsert({
-      where: { slug },
-      update: {},
-      create: {
-        slug,
-        name: input.organizationName || slug,
-      },
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const defaultSlug = process.env.DEFAULT_ORG_SLUG || 'merp-services';
+    const slug = input.organizationSlug?.trim() || defaultSlug;
+    let org = await this.prisma.organization.findFirst({
+      where: { slug, isActive: true },
     });
+    if (!org) {
+      if (slug !== defaultSlug) {
+        throw new BadRequestException('Organization not found or inactive');
+      }
+      org = await this.prisma.organization.create({
+        data: {
+          slug,
+          name: input.organizationName || slug,
+        },
+      });
+    }
 
     const existing = await this.prisma.user.findUnique({
-      where: { organizationId_email: { organizationId: org.id, email: input.email } },
+      where: { organizationId_email: { organizationId: org.id, email: normalizedEmail } },
     });
     if (existing) {
       throw new ConflictException('User already exists in this organization');
@@ -70,7 +78,7 @@ export class AuthService {
       const created = await tx.user.create({
         data: {
           organizationId: org.id,
-          email: input.email,
+          email: normalizedEmail,
           passwordHash,
           fullName: input.fullName,
           role: assignedRole,
@@ -265,12 +273,17 @@ export class AuthService {
     }
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    await this.revokeAllSessions(userId);
     return { changed: true };
   }
 
   async logout(jti: string, refreshToken?: string): Promise<{ revoked: boolean }> {
     await this.redis.revokeToken(jti, 900);
     await this.redis.client.del(`session:active:${jti}`).catch(() => undefined);
+    const accessHash = createHash('sha256').update(jti).digest('hex');
+    await this.prisma.userSession
+      .updateMany({ where: { tokenHash: accessHash, revokedAt: null }, data: { revokedAt: new Date() } })
+      .catch(() => undefined);
     if (refreshToken) {
       try {
         const payload = await this.jwtService.verifyAsync<{ jti?: string }>(refreshToken, {
